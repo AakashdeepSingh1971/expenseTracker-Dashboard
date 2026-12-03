@@ -10,11 +10,11 @@ The server never sees an amount, note, category, date or group name.
 
 | Route | What it does | Key files |
 |---|---|---|
-| `/` | Home page: features, how it works, privacy, and the "your phone vs our server" demo | `app/page.tsx`, `app/components/landing/LedgerDemo.tsx` |
+| `/` | Home page: features, how it works, privacy, and the "your phone vs our server" demo. If this device already has expenses, it redirects to `/expenses`; `/?home` (the in-app logo) skips the redirect | `app/page.tsx`, `app/components/landing/LedgerDemo.tsx`, `app/components/landing/ReturningUserRedirect.tsx` |
 | `/dashboard` | Month overview: spent vs budget, 6-month chart, categories, recent | `app/(app)/dashboard/page.tsx` |
-| `/expenses` | Spreadsheet-style editable table (list view by default on phones), filters, CSV/XLSX export | `app/(app)/expenses/page.tsx`, `app/components/app/EditableTable.tsx` |
+| `/expenses` | Spreadsheet-style editable table (list view by default on phones; below 640px each table row stacks into two lines), filters, CSV/XLSX export | `app/(app)/expenses/page.tsx`, `app/components/app/EditableTable.tsx` |
 | `/groups`, `/groups/[id]` | Encrypted groups: add/split expenses, balances, settle up, members | `app/(app)/groups/**`, `app/components/app/GroupDialogs.tsx` |
-| `/settings` | Theme, budget, account, encryption (setup/unlock/recover/reset), backup, export, delete | `app/(app)/settings/page.tsx`, `app/components/app/EncryptionPanels.tsx` |
+| `/settings` | Colour scheme, theme, budget, account, encryption (setup/unlock/recover/reset), backup, export, delete | `app/(app)/settings/page.tsx`, `app/components/app/EncryptionPanels.tsx` |
 | `/login` | Sign in / create account (only needed for backup and groups) | `app/login/page.tsx` |
 | `/offline` | Fallback page served by the service worker | `app/offline/page.tsx`, `public/sw.js` |
 
@@ -71,7 +71,12 @@ flowchart LR
   - signup: 10 per IP per hour
   - user lookup: 30 per user per hour
 
+### Appearance
+- **Colour scheme** (Ember, the default; Graphite; Lavender) is separate from light/dark. It is stored in `localStorage` (`ledgerly-scheme`) and applied as `<html data-scheme>` by an inline script in `app/layout.tsx` before first paint. Each scheme's light and dark values live in `app/index.css`; the list is in `app/lib/schemes.ts`.
+- **Light/dark/device** comes from next-themes. Switching either one cross-fades via the View Transitions API where supported.
+- **Phones:** form fields are at least 16px so iOS doesn't zoom in on focus; pinch-zoom is left on.
+
 ### PWA
-- `app/manifest.ts` defines the app, and PNG icons are generated at build by `app/icons/[variant]/route.tsx`.
+- `app/manifest.ts` defines the app (it starts at `/`, which forwards returning users to `/expenses`), and PNG icons are generated at build by `app/icons/[variant]/route.tsx`.
 - `public/sw.js` caches the app shell and hashed static files. It never caches `/api/*`.
 - The worker is registered only in production builds.

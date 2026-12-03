@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { PageHeader } from "@/components/app/AppShell";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { SchemePicker } from "@/components/SchemePicker";
 import { SetupEncryption, UnlockEncryption } from "@/components/app/EncryptionPanels";
 import { formatINR, paiseToRupeesString, parseRupees } from "@/lib/money";
 import { replaceLedger, setMonthlyBudget, useLedger } from "@/lib/client/ledger";
@@ -203,8 +204,11 @@ export default function SettingsPage() {
     <>
       <PageHeader title="Settings" />
 
-      <Section title="Appearance" description="Light, dark, or follow your device.">
-        <ThemeToggle />
+      <Section title="Appearance" description="Pick a colour scheme, then light, dark, or follow your device.">
+        <div className="space-y-4">
+          <SchemePicker />
+          <ThemeToggle />
+        </div>
       </Section>
 
       <Section id="budget" title="Budget" description="Used on the Overview to show what's left this month. Leave empty for no budget.">

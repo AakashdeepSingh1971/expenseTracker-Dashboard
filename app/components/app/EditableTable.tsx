@@ -18,6 +18,18 @@ type Col = "date" | "category" | "note" | "amount";
 const cellBase =
   "h-10 w-full bg-transparent px-3 text-sm outline-none hover:bg-muted/60 focus:bg-card focus:ring-2 focus:ring-inset focus:ring-ring";
 
+// Below 640px the table turns into stacked rows so no field runs off-screen:
+//   [ note ............ ][ amount ][ x ]
+//   [ date ............ ][ category ...]
+const mobileRow = "max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_6.5rem_2.75rem] max-sm:py-1";
+const at = {
+  note: "max-sm:col-start-1 max-sm:row-start-1 max-sm:min-w-0",
+  amount: "max-sm:col-start-2 max-sm:row-start-1",
+  action: "max-sm:col-start-3 max-sm:row-start-1 max-sm:flex max-sm:justify-end",
+  date: "max-sm:col-start-1 max-sm:row-start-2 max-sm:min-w-0",
+  category: "max-sm:col-start-2 max-sm:col-span-2 max-sm:row-start-2 max-sm:min-w-0",
+};
+
 function focusCell(table: HTMLElement | null, row: number, col: Col) {
   table?.querySelector<HTMLElement>(`[data-row="${row}"][data-col="${col}"]`)?.focus();
 }
@@ -95,7 +107,7 @@ function TextCell({
         }
         moveKeys(e, row, col, true);
       }}
-      className={cn(cellBase, align === "right" && "num text-right font-medium", invalid && "ring-2 ring-destructive")}
+      className={cn(cellBase, col === "note" && "max-sm:font-medium", align === "right" && "num text-right font-medium", invalid && "ring-2 ring-destructive")}
     />
   );
 }
@@ -166,21 +178,21 @@ function QuickAddRow() {
   };
 
   return (
-    <tr className="border-b bg-accent/40">
-      <td className="p-0">
+    <tr className={cn("border-b bg-accent/40", mobileRow)}>
+      <td className={cn("p-0", at.date)}>
         <input type="date" aria-label="New expense date" value={date} onChange={(e) => setDate(e.target.value)} onKeyDown={onKey} className={cn(cellBase, "num")} />
       </td>
-      <td className="p-0">
+      <td className={cn("p-0", at.category)}>
         <select aria-label="New expense category" value={category} onChange={(e) => setCategory(e.target.value as Category)} onKeyDown={onKey} className={cn(cellBase, "cursor-pointer")}>
           {CATEGORIES.map((c) => (
             <option key={c}>{c}</option>
           ))}
         </select>
       </td>
-      <td className="p-0">
-        <input aria-label="New expense note" placeholder="Type a new row and press Enter" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} onKeyDown={onKey} className={cellBase} />
+      <td className={cn("p-0", at.note)}>
+        <input aria-label="New expense note" placeholder="New expense note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} onKeyDown={onKey} className={cellBase} />
       </td>
-      <td className="p-0">
+      <td className={cn("p-0", at.amount)}>
         <input
           ref={amountRef}
           aria-label="New expense amount"
@@ -192,8 +204,8 @@ function QuickAddRow() {
           className={cn(cellBase, "num text-right font-medium")}
         />
       </td>
-      <td className="p-0 pr-1 text-right">
-        <button type="button" onClick={() => void save()} className="h-10 rounded-md px-3 text-xs font-medium text-primary hover:bg-accent">
+      <td className={cn("p-0 pr-1 text-right", at.action)}>
+        <button type="button" onClick={() => void save()} className="transition-ui h-10 rounded-md px-3 text-sm font-medium text-primary hover:bg-accent active:scale-95 max-sm:w-full max-sm:px-1">
           Add
         </button>
       </td>
@@ -228,15 +240,15 @@ export function EditableTable({
     // `relative` makes absolutely positioned children (e.g. sr-only labels) clip with the scroller,
     // otherwise they escape it and widen the whole page on phones.
     <div className="relative overflow-x-auto rounded-xl border bg-card">
-      <table className="w-full min-w-[640px] border-collapse text-sm">
-        <colgroup>
+      <table className="w-full border-collapse text-sm max-sm:block sm:min-w-[640px]">
+        <colgroup className="max-sm:hidden">
           <col className="w-40" />
           <col className="w-44" />
           <col />
           <col className="w-36" />
           <col className="w-14" />
         </colgroup>
-        <thead className="border-b text-left text-xs text-muted-foreground">
+        <thead className="border-b text-left text-xs text-muted-foreground max-sm:hidden">
           <tr>
             {header("date", "Date")}
             <th scope="col" className="px-3 font-medium">Category</th>
@@ -245,20 +257,20 @@ export function EditableTable({
             <th scope="col"><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
-        <tbody className="stagger">
+        <tbody className="stagger max-sm:block">
           <QuickAddRow />
           {rows.map((r, i) => (
-            <tr key={r.id} className="animate-enter-soft group border-b last:border-b-0">
-              <td className="p-0">
+            <tr key={r.id} className={cn("animate-enter-soft group border-b last:border-b-0", mobileRow)}>
+              <td className={cn("p-0", at.date)}>
                 <DateCell value={r.date} row={i} onCommit={(date) => void updateExpense(r.id, { date })} />
               </td>
-              <td className="p-0">
+              <td className={cn("p-0", at.category)}>
                 <CategoryCell value={r.category} row={i} onCommit={(category) => void updateExpense(r.id, { category })} />
               </td>
-              <td className="p-0">
+              <td className={cn("p-0", at.note)}>
                 <TextCell value={r.note} row={i} col="note" label="Note" onCommit={(note) => void updateExpense(r.id, { note: note.trim() })} />
               </td>
-              <td className="p-0">
+              <td className={cn("p-0", at.amount)}>
                 <TextCell
                   value={paiseToRupeesString(r.amount)}
                   row={i}
@@ -269,7 +281,7 @@ export function EditableTable({
                   onCommit={(v) => void updateExpense(r.id, { amount: parseRupees(v)! })}
                 />
               </td>
-              <td className="p-0 text-center">
+              <td className={cn("p-0 text-center", at.action)}>
                 <button
                   type="button"
                   aria-label={`Delete ${r.note || r.category} on ${r.date}`}
@@ -282,13 +294,13 @@ export function EditableTable({
             </tr>
           ))}
         </tbody>
-        <tfoot>
-          <tr className="border-t bg-muted/40 font-medium">
+        <tfoot className="max-sm:block">
+          <tr className="border-t bg-muted/40 font-medium max-sm:flex max-sm:justify-between">
             <td className="px-3 py-3" colSpan={3}>
               {rows.length} {rows.length === 1 ? "expense" : "expenses"}
             </td>
             <td className="num px-3 py-3 text-right">{formatINR(total)}</td>
-            <td />
+            <td className="max-sm:hidden" />
           </tr>
         </tfoot>
       </table>

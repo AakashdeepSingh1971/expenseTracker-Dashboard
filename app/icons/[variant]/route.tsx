@@ -25,7 +25,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ variant
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "#5B4BDB",
+          background: "#C2410C",
         }}
       >
         <svg width={mark} height={mark} viewBox="16 14 32 38">

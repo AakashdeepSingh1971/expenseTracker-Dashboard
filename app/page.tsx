@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { LedgerDemo } from "@/components/landing/LedgerDemo";
+import { ReturningUserRedirect } from "@/components/landing/ReturningUserRedirect";
 
 const FEATURES: { Icon: LucideIcon; title: string; body: string }[] = [
   {
@@ -86,6 +87,7 @@ const STEPS = [
 export default function HomePage() {
   return (
     <div className="min-h-dvh">
+      <ReturningUserRedirect />
       <header className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
         <Logo />
         <nav aria-label="Home" className="flex items-center gap-1 sm:gap-2">
@@ -100,7 +102,7 @@ export default function HomePage() {
           </a>
           <ThemeToggle className="hidden sm:inline-flex" />
           <Button asChild size="sm" className="ml-1">
-            <Link href="/dashboard">Open app</Link>
+            <Link href="/expenses">Open app</Link>
           </Button>
         </nav>
       </header>
@@ -118,7 +120,7 @@ export default function HomePage() {
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Button asChild size="lg">
-                <Link href="/dashboard">Start tracking</Link>
+                <Link href="/expenses">Start tracking</Link>
               </Button>
               <Button asChild size="lg" variant="outline">
                 <a href="#how">See how it works</a>
@@ -197,7 +199,7 @@ export default function HomePage() {
           <div className="mx-auto flex max-w-6xl flex-col items-start gap-6 px-5 py-20 sm:px-8 md:flex-row md:items-center md:justify-between">
             <h2 className="max-w-md text-3xl font-semibold tracking-tight">Log your first expense in ten seconds.</h2>
             <Button asChild size="lg">
-              <Link href="/dashboard">Start tracking</Link>
+              <Link href="/expenses">Start tracking</Link>
             </Button>
           </div>
         </section>
