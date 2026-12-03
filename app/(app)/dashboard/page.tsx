@@ -15,9 +15,15 @@ import { CATEGORY_COLORS } from "@/lib/categories";
 import { formatINR, formatMonth, shiftMonth, todayISO } from "@/lib/money";
 import { byCategory, expensesInMonth, sortByDateDesc, sum, useLedger, type PersonalExpense } from "@/lib/client/ledger";
 import { cn } from "@/lib/utils";
+import { subtotalsByBook } from "@/lib/books";
+import { ALL_BOOKS, useActiveBook } from "@/lib/client/activeBook";
+import { BookTabs, BookTotals } from "@/components/app/BookTabs";
 
 export default function DashboardPage() {
   const ledger = useLedger();
+  const activeBook = useActiveBook(ledger.books);
+  const isAll = activeBook === ALL_BOOKS;
+  const currentBook = ledger.books.find((b) => b.id === activeBook);
   const [month, setMonth] = useState(() => todayISO().slice(0, 7));
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<PersonalExpense | null>(null);
@@ -28,15 +34,18 @@ export default function DashboardPage() {
   }, []);
 
   const stats = useMemo(() => {
-    const inMonth = expensesInMonth(ledger.expenses, month);
+    const all = ledger.expenses;
+    const scoped = isAll ? all : all.filter((e) => e.bookId === activeBook);
+    const allInMonth = expensesInMonth(all, month);
+    const inMonth = expensesInMonth(scoped, month);
     const spent = sum(inMonth);
-    const prev = sum(expensesInMonth(ledger.expenses, shiftMonth(month, -1)));
+    const prev = sum(expensesInMonth(scoped, shiftMonth(month, -1)));
     const isCurrent = month === todayISO().slice(0, 7);
     const [y, m] = month.split("-").map(Number);
     const daysElapsed = isCurrent ? new Date().getDate() : new Date(y, m, 0).getDate();
     const trend = Array.from({ length: 6 }, (_, i) => {
       const key = shiftMonth(month, i - 5);
-      return { key, label: formatMonth(key).slice(0, 3), total: sum(expensesInMonth(ledger.expenses, key)) / 100 };
+      return { key, label: formatMonth(key).slice(0, 3), total: sum(expensesInMonth(scoped, key)) / 100 };
     });
     return {
       inMonth: sortByDateDesc(inMonth),
@@ -45,8 +54,10 @@ export default function DashboardPage() {
       perDay: daysElapsed ? Math.round(spent / daysElapsed) : 0,
       categories: byCategory(inMonth),
       trend,
+      allSpent: sum(allInMonth),
+      byBook: subtotalsByBook(allInMonth, ledger.books),
     };
-  }, [ledger.expenses, month]);
+  }, [ledger.expenses, ledger.books, month, isAll, activeBook]);
 
   const openAdd = () => {
     setEditing(null);
@@ -57,7 +68,9 @@ export default function DashboardPage() {
     setDialogOpen(true);
   };
 
-  const budget = ledger.monthlyBudget;
+  // The budget covers all ledgers, so it's only compared with the all-ledgers total.
+  const budget = isAll ? ledger.monthlyBudget : null;
+  const share = stats.allSpent ? Math.round((stats.spent / stats.allSpent) * 100) : 0;
   const rolling = useCountUp(stats.spent);
   // Whole rupees while rolling, so paise digits don't flicker; exact once it lands.
   const shownSpent = rolling === stats.spent ? stats.spent : Math.round(rolling / 100) * 100;
@@ -94,12 +107,16 @@ export default function DashboardPage() {
           </Button>
         </section>
       ) : (
-        <div key={month} className="animate-enter-soft space-y-6">
+        <>
+        <BookTabs books={ledger.books} active={activeBook} />
+        <div key={`${month}-${activeBook}`} className="animate-enter-soft space-y-6">
           {/* Spent-of-budget strip: the one number that matters, then two supporting ones. */}
           <section aria-label="This month" className="rounded-xl border bg-card p-5 sm:p-6">
             <div className="grid gap-6 sm:grid-cols-[1fr_auto_auto] sm:items-end sm:gap-10">
               <div>
-                <p className="text-sm text-muted-foreground">Spent in {formatMonth(month)}</p>
+                <p className="text-sm text-muted-foreground">
+                  {currentBook ? `${currentBook.name}, ${formatMonth(month)}` : `Spent in ${formatMonth(month)}`}
+                </p>
                 <p className="mt-1 text-4xl font-semibold tracking-tight sm:text-5xl">
                   <span className="sr-only">{formatINR(stats.spent)}</span>
                   <span aria-hidden>{formatINR(shownSpent)}</span>
@@ -109,6 +126,10 @@ export default function DashboardPage() {
                     {used > 1
                       ? `${formatINR(stats.spent - budget)} over your ${formatINR(budget)} budget`
                       : `${formatINR(budget - stats.spent)} left of ${formatINR(budget)}`}
+                  </p>
+                ) : !isAll ? (
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {share}% of {formatINR(stats.allSpent)} across all ledgers
                   </p>
                 ) : (
                   <Link href="/settings#budget" className="mt-1 inline-block text-sm text-primary underline-offset-4 hover:underline">
@@ -143,6 +164,8 @@ export default function DashboardPage() {
               </div>
             ) : null}
           </section>
+
+          {isAll && ledger.books.length > 1 && <BookTotals rows={stats.byBook.rows} total={stats.byBook.total} />}
 
           <div className="grid gap-6 lg:grid-cols-5">
             <section className="rounded-xl border bg-card p-5 lg:col-span-3">
@@ -213,15 +236,16 @@ export default function DashboardPage() {
             ) : (
               <ul className="stagger divide-y">
                 {stats.inMonth.slice(0, 8).map((e) => (
-                  <ExpenseRow key={e.id} expense={e} onEdit={openEdit} />
+                  <ExpenseRow key={e.id} expense={e} onEdit={openEdit} book={isAll && ledger.books.length > 1 ? ledger.books.find((b) => b.id === e.bookId) : undefined} />
                 ))}
               </ul>
             )}
           </section>
         </div>
+        </>
       )}
 
-      <ExpenseDialog open={dialogOpen} onOpenChange={setDialogOpen} editing={editing} />
+      <ExpenseDialog open={dialogOpen} onOpenChange={setDialogOpen} editing={editing} defaultBookId={isAll ? undefined : activeBook} />
     </>
   );
 }

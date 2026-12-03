@@ -3,26 +3,12 @@
 import { useSyncExternalStore } from "react";
 import { idbGet, idbSet, requestPersistentStorage } from "./idb";
 import type { Category } from "@/lib/categories";
+import { MAX_BOOKS, cleanBookName, defaultBook, migrateLedger, nextBookColor, type Book, type LedgerData, type PersonalExpense } from "@/lib/books";
 
-// Personal ledger: lives only on this device (IndexedDB). Optional encrypted backup
-// copies it to the server as one ciphertext blob (see backup.ts).
+export type { Book, LedgerData, PersonalExpense } from "@/lib/books";
 
-export interface PersonalExpense {
-  id: string;
-  date: string; // YYYY-MM-DD
-  amount: number; // paise
-  category: Category;
-  note: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface LedgerData {
-  version: 1;
-  expenses: PersonalExpense[];
-  monthlyBudget: number | null; // paise
-  updatedAt: number;
-}
+// Personal ledger store: lives only on this device (IndexedDB). It holds every ledger ("book")
+// and its expenses. Optional encrypted backup copies it to the server as one ciphertext blob (see backup.ts).
 
 interface LedgerState extends LedgerData {
   loaded: boolean;
@@ -31,7 +17,7 @@ interface LedgerState extends LedgerData {
 }
 
 const KEY = "ledger";
-const empty: LedgerState = { version: 1, expenses: [], monthlyBudget: null, updatedAt: 0, loaded: false, storageError: false };
+const empty: LedgerState = { version: 2, books: [defaultBook()], expenses: [], monthlyBudget: null, updatedAt: 0, loaded: false, storageError: false };
 
 let state: LedgerState = empty;
 const listeners = new Set<() => void>();
@@ -45,9 +31,10 @@ function load() {
   if (!loading) {
     // Some browsers never answer when storage is blocked, so give up after a few seconds.
     const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("storage timeout")), 4000));
-    loading = Promise.race([idbGet<LedgerData>(KEY), timeout])
+    loading = Promise.race([idbGet<unknown>(KEY), timeout])
       .then((saved) => {
-        state = { ...empty, ...(saved ?? {}), loaded: true };
+        // Older saves (version 1, no ledgers) are upgraded here; the upgrade is written on the next change.
+        state = { ...migrateLedger(saved), loaded: true, storageError: false };
       })
       .catch(() => {
         state = { ...empty, loaded: true, storageError: true };
@@ -90,7 +77,7 @@ export function getLedgerData(): LedgerData {
 
 const newId = () => globalThis.crypto.randomUUID();
 
-export type ExpenseInput = Pick<PersonalExpense, "date" | "amount" | "category" | "note">;
+export type ExpenseInput = Pick<PersonalExpense, "bookId" | "date" | "amount" | "category" | "note">;
 
 export async function addExpense(input: ExpenseInput) {
   const now = Date.now();
@@ -117,9 +104,51 @@ export async function setMonthlyBudget(paise: number | null) {
   await commit((s) => ({ ...s, monthlyBudget: paise }));
 }
 
-/** Replaces everything on this device, e.g. when restoring a backup. */
-export async function replaceLedger(data: LedgerData) {
-  await commit(() => ({ version: 1, expenses: data.expenses ?? [], monthlyBudget: data.monthlyBudget ?? null }));
+/** Replaces everything on this device, e.g. when restoring a backup (old backups are upgraded). */
+export async function replaceLedger(data: unknown) {
+  const { updatedAt: _u, ...next } = migrateLedger(data);
+  await commit(() => next);
+}
+
+/** Deletes every expense but keeps the ledgers and the budget. */
+export async function clearExpenses() {
+  await commit((s) => ({ ...s, expenses: [] }));
+}
+
+// ---------- ledgers ----------
+
+const cleanName = cleanBookName;
+
+/** Creates a ledger and returns its id. */
+export async function addBook(name: string): Promise<string> {
+  const clean = cleanName(name);
+  await load();
+  if (state.books.length >= MAX_BOOKS) throw new Error(`You can have up to ${MAX_BOOKS} ledgers`);
+  if (state.books.some((b) => b.name.toLowerCase() === clean.toLowerCase())) throw new Error(`There's already a ledger called ${clean}`);
+  const id = newId();
+  await commit((s) => ({ ...s, books: [...s.books, { id, name: clean, color: nextBookColor(s.books) }] }));
+  return id;
+}
+
+export async function updateBook(id: string, patch: Partial<Pick<Book, "name" | "color">>) {
+  const name = patch.name === undefined ? undefined : cleanName(patch.name);
+  await load();
+  if (name && state.books.some((b) => b.id !== id && b.name.toLowerCase() === name.toLowerCase())) throw new Error(`There's already a ledger called ${name}`);
+  await commit((s) => ({ ...s, books: s.books.map((b) => (b.id === id ? { ...b, ...patch, ...(name ? { name } : {}) } : b)) }));
+}
+
+/** Deletes a ledger. Its expenses move to `moveTo`, or are deleted when `moveTo` is null. The last ledger can't be deleted. */
+export async function deleteBook(id: string, moveTo: string | null) {
+  await load();
+  if (state.books.length <= 1) throw new Error("You need at least one ledger");
+  if (moveTo === id || (moveTo && !state.books.some((b) => b.id === moveTo))) throw new Error("Pick another ledger to move the expenses to");
+  await commit((s) => ({
+    ...s,
+    books: s.books.filter((b) => b.id !== id),
+    expenses: moveTo
+      ? s.expenses.map((e) => (e.bookId === id ? { ...e, bookId: moveTo, updatedAt: Date.now() } : e))
+      : s.expenses.filter((e) => e.bookId !== id),
+  }));
 }
 
 // ---------- derived numbers (all computed on the device) ----------

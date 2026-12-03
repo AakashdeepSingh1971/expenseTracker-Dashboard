@@ -23,7 +23,8 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { SchemePicker } from "@/components/SchemePicker";
 import { SetupEncryption, UnlockEncryption } from "@/components/app/EncryptionPanels";
 import { formatINR, paiseToRupeesString, parseRupees } from "@/lib/money";
-import { replaceLedger, setMonthlyBudget, useLedger } from "@/lib/client/ledger";
+import { clearExpenses, setMonthlyBudget, useLedger } from "@/lib/client/ledger";
+import { BookManager } from "@/components/app/BookManager";
 import { useVault } from "@/lib/client/vault";
 import { backUpNow, lastBackupTime, restoreBackup } from "@/lib/client/backup";
 import { exportCSV, exportXLSX } from "@/lib/client/export";
@@ -211,7 +212,11 @@ export default function SettingsPage() {
         </div>
       </Section>
 
-      <Section id="budget" title="Budget" description="Used on the Overview to show what's left this month. Leave empty for no budget.">
+      <Section id="ledgers" title="Ledgers" description="Separate books, like Home and Shop. Each has its own subtotal; Overview and Expenses add them up.">
+        <BookManager />
+      </Section>
+
+      <Section id="budget" title="Budget" description="One monthly budget across all ledgers, shown on the Overview. Leave empty for no budget.">
         <BudgetForm />
       </Section>
 
@@ -291,10 +296,10 @@ export default function SettingsPage() {
 
       <Section title="Your data" description="Download everything on this device, or wipe it.">
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={!ledger.expenses.length} onClick={() => void exportXLSX(ledger.expenses, "ledgerly-all.xlsx")}>
+          <Button variant="outline" disabled={!ledger.expenses.length} onClick={() => void exportXLSX(ledger.expenses, ledger.books, "ledgerly-all.xlsx")}>
             Export to Excel
           </Button>
-          <Button variant="outline" disabled={!ledger.expenses.length} onClick={() => exportCSV(ledger.expenses, "ledgerly-all.csv")}>
+          <Button variant="outline" disabled={!ledger.expenses.length} onClick={() => exportCSV(ledger.expenses, ledger.books, "ledgerly-all.csv")}>
             Export to CSV
           </Button>
           <AlertDialog>
@@ -307,7 +312,7 @@ export default function SettingsPage() {
               <AlertDialogHeader>
                 <AlertDialogTitle>Delete all {ledger.expenses.length} expenses on this device?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Your encrypted backup (if you have one) is not affected. Without a backup, this can&apos;t be undone.
+                  Your ledgers and budget stay. Your encrypted backup (if you have one) is not affected. Without a backup, this can&apos;t be undone.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -315,7 +320,7 @@ export default function SettingsPage() {
                 <AlertDialogAction
                   className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                   onClick={async () => {
-                    await replaceLedger({ version: 1, expenses: [], monthlyBudget: ledger.monthlyBudget, updatedAt: Date.now() });
+                    await clearExpenses();
                     toast.success("Deleted all expenses on this device");
                   }}
                 >

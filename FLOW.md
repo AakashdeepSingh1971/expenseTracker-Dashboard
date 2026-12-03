@@ -11,10 +11,10 @@ The server never sees an amount, note, category, date or group name.
 | Route | What it does | Key files |
 |---|---|---|
 | `/` | Home page: features, how it works, privacy, and the "your phone vs our server" demo. If this device already has expenses, it redirects to `/expenses`; `/?home` (the in-app logo) skips the redirect | `app/page.tsx`, `app/components/landing/LedgerDemo.tsx`, `app/components/landing/ReturningUserRedirect.tsx` |
-| `/dashboard` | Month overview: spent vs budget, 6-month chart, categories, recent | `app/(app)/dashboard/page.tsx` |
-| `/expenses` | Spreadsheet-style editable table (list view by default on phones; below 640px each table row stacks into two lines), filters, CSV/XLSX export | `app/(app)/expenses/page.tsx`, `app/components/app/EditableTable.tsx` |
+| `/dashboard` | Month overview for the selected ledger (or all): spent vs budget, "By ledger" subtotals, 6-month chart, categories, recent | `app/(app)/dashboard/page.tsx` |
+| `/expenses` | Ledger tabs, then a spreadsheet-style editable table (list view by default on phones; below 640px each table row stacks into two lines). In "All ledgers" rows are grouped by ledger with a subtotal under each and a grand total. Filters, CSV/XLSX export | `app/(app)/expenses/page.tsx`, `app/components/app/EditableTable.tsx` |
 | `/groups`, `/groups/[id]` | Encrypted groups: add/split expenses, balances, settle up, members | `app/(app)/groups/**`, `app/components/app/GroupDialogs.tsx` |
-| `/settings` | Colour scheme, theme, budget, account, encryption (setup/unlock/recover/reset), backup, export, delete | `app/(app)/settings/page.tsx`, `app/components/app/EncryptionPanels.tsx` |
+| `/settings` | Colour scheme, theme, ledgers (add/rename/recolour/delete), budget, account, encryption (setup/unlock/recover/reset), backup, export, delete | `app/(app)/settings/page.tsx`, `app/components/app/EncryptionPanels.tsx` |
 | `/login` | Sign in / create account (only needed for backup and groups) | `app/login/page.tsx` |
 | `/offline` | Fallback page served by the service worker | `app/offline/page.tsx`, `public/sw.js` |
 
@@ -35,6 +35,9 @@ flowchart LR
 
 ### Personal ledger
 `app/lib/client/ledger.ts` is a small external store (`useSyncExternalStore`) backed by one IndexedDB key.
+- The data (version 2, types in `app/lib/books.ts`) holds a list of **ledgers** ("books" in code) and expenses that each carry a `bookId`. `migrateLedger()` upgrades older data on load and on backup restore.
+- The selected ledger tab (`all` or an id) lives in `app/lib/client/activeBook.ts`, in localStorage, and is shared by Overview and Expenses.
+- Subtotals come from `subtotalsByBook()` / `groupByBook()`. Excel export (`export.ts`) writes an "All ledgers" sheet with SUM subtotals and a grand total, plus one sheet per ledger.
 - All totals are computed on the device.
 - Amounts are integer paise (`app/lib/money.ts`).
 - If the browser blocks storage, loading gives up after 4 seconds. Data then stays in memory and the app shell shows a warning.

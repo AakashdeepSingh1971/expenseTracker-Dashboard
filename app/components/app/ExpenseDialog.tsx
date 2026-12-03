@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CATEGORIES, CATEGORY_COLORS, type Category } from "@/lib/categories";
 import { paiseToRupeesString, parseRupees, todayISO } from "@/lib/money";
-import { addExpense, updateExpense, type PersonalExpense } from "@/lib/client/ledger";
+import { addExpense, updateExpense, useLedger, type PersonalExpense } from "@/lib/client/ledger";
+import { BookSwatch } from "./BookTabs";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -15,10 +16,14 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editing?: PersonalExpense | null;
+  /** Ledger for new expenses (the selected tab); falls back to the first ledger. */
+  defaultBookId?: string;
 }
 
-export function ExpenseDialog({ open, onOpenChange, editing }: Props) {
+export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId }: Props) {
   const ids = useId();
+  const { books } = useLedger();
+  const [bookId, setBookId] = useState("");
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState<Category>("Food");
   const [date, setDate] = useState(todayISO());
@@ -32,7 +37,10 @@ export function ExpenseDialog({ open, onOpenChange, editing }: Props) {
     setCategory(editing?.category ?? "Food");
     setDate(editing?.date ?? todayISO());
     setNote(editing?.note ?? "");
+    setBookId(editing?.bookId ?? (books.some((b) => b.id === defaultBookId) ? defaultBookId! : books[0].id));
     setError(null);
+    // Reset only when the dialog opens; ledger edits while it's open shouldn't wipe the form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editing]);
 
   async function submit(e: React.FormEvent) {
@@ -42,7 +50,8 @@ export function ExpenseDialog({ open, onOpenChange, editing }: Props) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setError("Pick a date");
     setSaving(true);
     try {
-      const input = { amount: paise, category, date, note: note.trim().slice(0, 200) };
+      const book = books.some((b) => b.id === bookId) ? bookId : books[0].id;
+      const input = { bookId: book, amount: paise, category, date, note: note.trim().slice(0, 200) };
       if (editing) {
         await updateExpense(editing.id, input);
         toast.success("Expense updated");
@@ -107,6 +116,29 @@ export function ExpenseDialog({ open, onOpenChange, editing }: Props) {
               ))}
             </div>
           </fieldset>
+
+          {books.length > 1 && (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Ledger</legend>
+              <div className="flex flex-wrap gap-1.5">
+                {books.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    aria-pressed={bookId === b.id}
+                    onClick={() => setBookId(b.id)}
+                    className={cn(
+                      "inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-lg border px-3 text-sm transition-ui hover:bg-muted",
+                      bookId === b.id && "border-primary bg-accent text-accent-foreground hover:bg-accent",
+                    )}
+                  >
+                    <BookSwatch color={b.color} />
+                    <span className="truncate">{b.name}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
             <div className="space-y-2">
