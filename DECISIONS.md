@@ -2,6 +2,13 @@
 
 Newest first. Only choices that are costly to reverse.
 
+## 2026-12-03 — Ledgers: separate books inside the personal store (data version 2)
+
+**Context:** Users keep separate books (e.g. Home and Shop) and want a subtotal for each plus a grand total.
+**Decision:** The on-device ledger becomes version 2. It holds a list of ledgers (`books: {id, name, color}[]`) and every expense gets a `bookId`. `migrateLedger()` in `app/lib/books.ts` upgrades version 1 data (from disk or a restored backup) by moving every expense into a default "Personal" ledger; orphaned expenses go to the first ledger. The UI calls them "Ledgers"; code calls them "books" so they don't clash with the on-device ledger store. One monthly budget covers all ledgers, and the selected ledger tab is remembered per device in localStorage.
+**Alternatives:** Use categories or tags as books (no clean subtotal, a category can't belong to two books); a separate IndexedDB key per ledger (more storage code, harder backup); per-ledger budgets now (deferred until asked).
+**Consequences:** Backups stay one encrypted blob, so the server and API don't change. A device running an older build would read version 2 data and ignore `bookId`; it would show all expenses together but not lose them. Deleting a ledger requires moving or deleting its expenses, and the last ledger can't be deleted. Excel export writes an "All ledgers" sheet with SUM subtotals plus one sheet per ledger.
+
 ## 2026-12-03 — Start fresh; no migration of existing Mongo data
 
 **Context:** The app was a dummy project; the Mongo database holds no real data.

@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 import { CATEGORIES, CATEGORY_COLORS, type Category } from "@/lib/categories";
 import { formatINR, paiseToRupeesString, parseRupees, todayISO } from "@/lib/money";
 import { addExpense, updateExpense, type PersonalExpense } from "@/lib/client/ledger";
+import { groupByBook, type Book } from "@/lib/books";
+import { ALL_BOOKS } from "@/lib/client/activeBook";
+import { BookSwatch } from "./BookTabs";
 import { deleteWithUndo } from "./ExpenseRow";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -12,7 +15,7 @@ import { toast } from "sonner";
 // Spreadsheet-feel table: every cell is a real input, saved when you leave it.
 // Enter moves down a row (like Excel), Esc reverts, Tab moves right, arrows move up/down in text cells.
 
-type Col = "date" | "category" | "note" | "amount";
+type Col = "date" | "book" | "category" | "note" | "amount";
 
 
 const cellBase =
@@ -28,6 +31,8 @@ const at = {
   action: "max-sm:col-start-3 max-sm:row-start-1 max-sm:flex max-sm:justify-end",
   date: "max-sm:col-start-1 max-sm:row-start-2 max-sm:min-w-0",
   category: "max-sm:col-start-2 max-sm:col-span-2 max-sm:row-start-2 max-sm:min-w-0",
+  /** Quick-add row only, in "All ledgers": a third line to pick the ledger. */
+  bookNew: "max-sm:col-span-3 max-sm:col-start-1 max-sm:row-start-3",
 };
 
 function focusCell(table: HTMLElement | null, row: number, col: Col) {
@@ -149,13 +154,40 @@ function DateCell({ value, row, onCommit }: { value: string; row: number; onComm
   );
 }
 
+function BookSelect({ books, value, onChange, label, row }: { books: Book[]; value: string; onChange: (id: string) => void; label: string; row?: number }) {
+  const color = books.find((b) => b.id === value)?.color ?? "transparent";
+  return (
+    <div className="relative">
+      <BookSwatch color={color} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+      <select
+        data-row={row}
+        data-col={row === undefined ? undefined : "book"}
+        aria-label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={row === undefined ? undefined : (e) => moveKeys(e, row, "book", false)}
+        className={cn(cellBase, "cursor-pointer appearance-none truncate pl-7")}
+      >
+        {books.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 /** The always-present first row for typing a new expense quickly. */
-function QuickAddRow() {
+function QuickAddRow({ books, defaultBookId, showBook }: { books: Book[]; defaultBookId: string; showBook: boolean }) {
   const [date, setDate] = useState(todayISO());
   const [category, setCategory] = useState<Category>("Food");
   const [note, setNote] = useState("");
   const [amount, setAmount] = useState("");
+  const [picked, setPicked] = useState(defaultBookId);
   const amountRef = useRef<HTMLInputElement>(null);
+  // Follow the selected tab; in "All ledgers" keep the last pick if it still exists.
+  const bookId = !showBook ? defaultBookId : books.some((b) => b.id === picked) ? picked : books[0].id;
 
   async function save() {
     const paise = parseRupees(amount);
@@ -164,10 +196,10 @@ function QuickAddRow() {
       amountRef.current?.focus();
       return;
     }
-    await addExpense({ date, category, note: note.trim(), amount: paise });
+    await addExpense({ bookId, date, category, note: note.trim(), amount: paise });
     setNote("");
     setAmount("");
-    toast.success("Expense added");
+    toast.success(showBook ? `Added to ${books.find((b) => b.id === bookId)?.name}` : "Expense added");
   }
 
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
@@ -182,6 +214,11 @@ function QuickAddRow() {
       <td className={cn("p-0", at.date)}>
         <input type="date" aria-label="New expense date" value={date} onChange={(e) => setDate(e.target.value)} onKeyDown={onKey} className={cn(cellBase, "num")} />
       </td>
+      {showBook && (
+        <td className={cn("p-0", at.bookNew)}>
+          <BookSelect books={books} value={bookId} onChange={setPicked} label="New expense ledger" />
+        </td>
+      )}
       <td className={cn("p-0", at.category)}>
         <select aria-label="New expense category" value={category} onChange={(e) => setCategory(e.target.value as Category)} onKeyDown={onKey} className={cn(cellBase, "cursor-pointer")}>
           {CATEGORIES.map((c) => (
@@ -217,15 +254,25 @@ export type SortKey = "date" | "amount";
 
 export function EditableTable({
   rows,
+  books,
+  activeBook,
   sort,
   onSort,
 }: {
   rows: PersonalExpense[];
+  books: Book[];
+  /** "all" or a ledger id. */
+  activeBook: string;
   sort: { key: SortKey; dir: "asc" | "desc" };
   onSort: (key: SortKey) => void;
 }) {
   const total = rows.reduce((a, r) => a + r.amount, 0);
   const SortIcon = sort.dir === "asc" ? ArrowUp : ArrowDown;
+  const showBook = activeBook === ALL_BOOKS && books.length > 1;
+  const current = books.find((b) => b.id === activeBook);
+  const cols = showBook ? 6 : 5;
+  // In "All ledgers", rows are grouped by ledger with a subtotal under each group.
+  const groups = showBook ? groupByBook(rows, books) : [{ book: current ?? books[0], rows, total }];
 
   const header = (key: SortKey, label: string, right = false) => (
     <th scope="col" aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={cn("p-0 font-medium", right && "text-right")}>
@@ -236,13 +283,15 @@ export function EditableTable({
     </th>
   );
 
+  let index = 0; // keyboard row index runs across groups, so Enter moves straight into the next group
   return (
     // `relative` makes absolutely positioned children (e.g. sr-only labels) clip with the scroller,
     // otherwise they escape it and widen the whole page on phones.
     <div className="relative overflow-x-auto rounded-xl border bg-card">
-      <table className="w-full border-collapse text-sm max-sm:block sm:min-w-[640px]">
+      <table className={cn("w-full border-collapse text-sm max-sm:block", showBook ? "sm:min-w-[760px]" : "sm:min-w-[640px]")}>
         <colgroup className="max-sm:hidden">
           <col className="w-40" />
+          {showBook && <col className="w-40" />}
           <col className="w-44" />
           <col />
           <col className="w-36" />
@@ -251,6 +300,7 @@ export function EditableTable({
         <thead className="border-b text-left text-xs text-muted-foreground max-sm:hidden">
           <tr>
             {header("date", "Date")}
+            {showBook && <th scope="col" className="px-3 font-medium">Ledger</th>}
             <th scope="col" className="px-3 font-medium">Category</th>
             <th scope="col" className="px-3 font-medium">Note</th>
             {header("amount", "Amount", true)}
@@ -258,48 +308,78 @@ export function EditableTable({
           </tr>
         </thead>
         <tbody className="stagger max-sm:block">
-          <QuickAddRow />
-          {rows.map((r, i) => (
-            <tr key={r.id} className={cn("animate-enter-soft group border-b last:border-b-0", mobileRow)}>
-              <td className={cn("p-0", at.date)}>
-                <DateCell value={r.date} row={i} onCommit={(date) => void updateExpense(r.id, { date })} />
-              </td>
-              <td className={cn("p-0", at.category)}>
-                <CategoryCell value={r.category} row={i} onCommit={(category) => void updateExpense(r.id, { category })} />
-              </td>
-              <td className={cn("p-0", at.note)}>
-                <TextCell value={r.note} row={i} col="note" label="Note" onCommit={(note) => void updateExpense(r.id, { note: note.trim() })} />
-              </td>
-              <td className={cn("p-0", at.amount)}>
-                <TextCell
-                  value={paiseToRupeesString(r.amount)}
-                  row={i}
-                  col="amount"
-                  label="Amount in rupees"
-                  align="right"
-                  parse={(v) => (parseRupees(v) ?? 0) > 0}
-                  onCommit={(v) => void updateExpense(r.id, { amount: parseRupees(v)! })}
-                />
-              </td>
-              <td className={cn("p-0 text-center", at.action)}>
-                <button
-                  type="button"
-                  aria-label={`Delete ${r.note || r.category} on ${r.date}`}
-                  onClick={() => void deleteWithUndo(r)}
-                  className="grid size-11 sm:size-9 place-items-center rounded-md text-muted-foreground opacity-60 hover:bg-muted hover:text-destructive group-hover:opacity-100 focus:opacity-100"
-                >
-                  <Trash2 className="size-4" />
-                </button>
-              </td>
-            </tr>
+          <QuickAddRow books={books} defaultBookId={current?.id ?? books[0].id} showBook={showBook} />
+          {groups.map((g) => (
+            <Fragment key={g.book.id}>
+              {g.rows.map((r) => {
+                const i = index++;
+                return (
+                  <tr key={r.id} className={cn("animate-enter-soft group border-b", mobileRow)}>
+                    <td className={cn("p-0", at.date)}>
+                      <DateCell value={r.date} row={i} onCommit={(date) => void updateExpense(r.id, { date })} />
+                    </td>
+                    {showBook && (
+                      <td className="p-0 max-sm:hidden">
+                        <BookSelect books={books} value={r.bookId} row={i} label="Ledger" onChange={(bookId) => void updateExpense(r.id, { bookId })} />
+                      </td>
+                    )}
+                    <td className={cn("p-0", at.category)}>
+                      <CategoryCell value={r.category} row={i} onCommit={(category) => void updateExpense(r.id, { category })} />
+                    </td>
+                    <td className={cn("p-0", at.note)}>
+                      <TextCell value={r.note} row={i} col="note" label="Note" onCommit={(note) => void updateExpense(r.id, { note: note.trim() })} />
+                    </td>
+                    <td className={cn("p-0", at.amount)}>
+                      <TextCell
+                        value={paiseToRupeesString(r.amount)}
+                        row={i}
+                        col="amount"
+                        label="Amount in rupees"
+                        align="right"
+                        parse={(v) => (parseRupees(v) ?? 0) > 0}
+                        onCommit={(v) => void updateExpense(r.id, { amount: parseRupees(v)! })}
+                      />
+                    </td>
+                    <td className={cn("p-0 text-center", at.action)}>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${r.note || r.category} on ${r.date}`}
+                        onClick={() => void deleteWithUndo(r)}
+                        className="grid size-11 sm:size-9 place-items-center rounded-md text-muted-foreground opacity-60 hover:bg-muted hover:text-destructive group-hover:opacity-100 focus:opacity-100"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {showBook && (
+                <tr className="border-b bg-muted/30 text-sm max-sm:flex max-sm:justify-between">
+                  <td className="px-3 py-2.5" colSpan={cols - 2}>
+                    <span className="flex items-center gap-2 font-medium">
+                      <BookSwatch color={g.book.color} />
+                      {g.book.name} subtotal
+                      <span className="font-normal text-muted-foreground">
+                        {g.rows.length} {g.rows.length === 1 ? "expense" : "expenses"}
+                      </span>
+                    </span>
+                  </td>
+                  <td className="num px-3 py-2.5 text-right font-semibold">{formatINR(g.total)}</td>
+                  <td className="max-sm:hidden" />
+                </tr>
+              )}
+            </Fragment>
           ))}
         </tbody>
         <tfoot className="max-sm:block">
           <tr className="border-t bg-muted/40 font-medium max-sm:flex max-sm:justify-between">
-            <td className="px-3 py-3" colSpan={3}>
-              {rows.length} {rows.length === 1 ? "expense" : "expenses"}
+            <td className="px-3 py-3" colSpan={cols - 2}>
+              {showBook ? "Total, all ledgers" : current ? `${current.name} total` : "Total"}
+              <span className="ml-2 font-normal text-muted-foreground">
+                {rows.length} {rows.length === 1 ? "expense" : "expenses"}
+              </span>
             </td>
-            <td className="num px-3 py-3 text-right">{formatINR(total)}</td>
+            <td className="num px-3 py-3 text-right font-semibold">{formatINR(total)}</td>
             <td className="max-sm:hidden" />
           </tr>
         </tfoot>
@@ -307,5 +387,3 @@ export function EditableTable({
     </div>
   );
 }
-
-
