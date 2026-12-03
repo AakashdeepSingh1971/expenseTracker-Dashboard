@@ -32,7 +32,7 @@ export function LedgerDemo() {
               aria-checked={server === o.v}
               onClick={() => setServer(o.v)}
               className={cn(
-                "h-8 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors",
+                "h-11 sm:h-8 rounded-md px-3 text-xs font-medium text-muted-foreground transition-ui",
                 server === o.v && "bg-card text-foreground shadow-sm",
               )}
             >

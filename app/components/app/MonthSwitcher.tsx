@@ -11,7 +11,7 @@ export function MonthSwitcher({ month, onChange }: { month: string; onChange: (m
         type="button"
         aria-label="Previous month"
         onClick={() => onChange(shiftMonth(month, -1))}
-        className="grid size-10 place-items-center rounded-l-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+        className="transition-ui grid size-11 sm:size-10 place-items-center rounded-l-lg text-muted-foreground hover:bg-muted hover:text-foreground"
       >
         <ChevronLeft className="size-4" />
       </button>
@@ -23,7 +23,7 @@ export function MonthSwitcher({ month, onChange }: { month: string; onChange: (m
         aria-label="Next month"
         disabled={month >= current}
         onClick={() => onChange(shiftMonth(month, 1))}
-        className="grid size-10 place-items-center rounded-r-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent"
+        className="transition-ui grid size-11 sm:size-10 place-items-center rounded-r-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent"
       >
         <ChevronRight className="size-4" />
       </button>

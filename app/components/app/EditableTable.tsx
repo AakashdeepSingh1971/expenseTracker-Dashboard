@@ -16,7 +16,7 @@ type Col = "date" | "category" | "note" | "amount";
 
 
 const cellBase =
-  "h-10 w-full bg-transparent px-3 text-sm outline-none transition-colors hover:bg-muted/60 focus:bg-card focus:ring-2 focus:ring-inset focus:ring-ring";
+  "h-10 w-full bg-transparent px-3 text-sm outline-none hover:bg-muted/60 focus:bg-card focus:ring-2 focus:ring-inset focus:ring-ring";
 
 function focusCell(table: HTMLElement | null, row: number, col: Col) {
   table?.querySelector<HTMLElement>(`[data-row="${row}"][data-col="${col}"]`)?.focus();
@@ -193,7 +193,7 @@ function QuickAddRow() {
         />
       </td>
       <td className="p-0 pr-1 text-right">
-        <button type="button" onClick={() => void save()} className="h-8 rounded-md px-3 text-xs font-medium text-primary hover:bg-accent">
+        <button type="button" onClick={() => void save()} className="h-10 rounded-md px-3 text-xs font-medium text-primary hover:bg-accent">
           Add
         </button>
       </td>
@@ -245,10 +245,10 @@ export function EditableTable({
             <th scope="col"><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="stagger">
           <QuickAddRow />
           {rows.map((r, i) => (
-            <tr key={r.id} className="group border-b last:border-b-0">
+            <tr key={r.id} className="animate-enter-soft group border-b last:border-b-0">
               <td className="p-0">
                 <DateCell value={r.date} row={i} onCommit={(date) => void updateExpense(r.id, { date })} />
               </td>
@@ -274,7 +274,7 @@ export function EditableTable({
                   type="button"
                   aria-label={`Delete ${r.note || r.category} on ${r.date}`}
                   onClick={() => void deleteWithUndo(r)}
-                  className="grid size-9 place-items-center rounded-md text-muted-foreground opacity-60 hover:bg-muted hover:text-destructive group-hover:opacity-100 focus:opacity-100"
+                  className="grid size-11 sm:size-9 place-items-center rounded-md text-muted-foreground opacity-60 hover:bg-muted hover:text-destructive group-hover:opacity-100 focus:opacity-100"
                 >
                   <Trash2 className="size-4" />
                 </button>

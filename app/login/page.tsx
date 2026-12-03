@@ -60,7 +60,7 @@ export default function LoginPage() {
                 setMode(m);
                 setError(null);
               }}
-              className={cn("h-9 flex-1 rounded-md text-sm text-muted-foreground", mode === m && "bg-card text-foreground shadow-sm")}
+              className={cn("transition-ui h-11 sm:h-9 flex-1 rounded-md text-sm text-muted-foreground", mode === m && "bg-card text-foreground shadow-sm")}
             >
               {m === "signin" ? "Sign in" : "Create account"}
             </button>

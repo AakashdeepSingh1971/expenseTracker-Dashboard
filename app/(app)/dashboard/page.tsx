@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/app/AppShell";
 import { MonthSwitcher } from "@/components/app/MonthSwitcher";
+import { useCountUp } from "@/lib/client/useCountUp";
 import { ExpenseDialog } from "@/components/app/ExpenseDialog";
 import { ExpenseRow } from "@/components/app/ExpenseRow";
 import { CATEGORY_COLORS } from "@/lib/categories";
@@ -57,6 +58,9 @@ export default function DashboardPage() {
   };
 
   const budget = ledger.monthlyBudget;
+  const rolling = useCountUp(stats.spent);
+  // Whole rupees while rolling, so paise digits don't flicker; exact once it lands.
+  const shownSpent = rolling === stats.spent ? stats.spent : Math.round(rolling / 100) * 100;
   const used = budget ? stats.spent / budget : 0;
   const change = stats.prev ? Math.round(((stats.spent - stats.prev) / stats.prev) * 100) : null;
 
@@ -90,13 +94,16 @@ export default function DashboardPage() {
           </Button>
         </section>
       ) : (
-        <div className="space-y-6">
+        <div key={month} className="animate-enter-soft space-y-6">
           {/* Spent-of-budget strip: the one number that matters, then two supporting ones. */}
           <section aria-label="This month" className="rounded-xl border bg-card p-5 sm:p-6">
             <div className="grid gap-6 sm:grid-cols-[1fr_auto_auto] sm:items-end sm:gap-10">
               <div>
                 <p className="text-sm text-muted-foreground">Spent in {formatMonth(month)}</p>
-                <p className="mt-1 text-4xl font-semibold tracking-tight sm:text-5xl">{formatINR(stats.spent)}</p>
+                <p className="mt-1 text-4xl font-semibold tracking-tight sm:text-5xl">
+                  <span className="sr-only">{formatINR(stats.spent)}</span>
+                  <span aria-hidden>{formatINR(shownSpent)}</span>
+                </p>
                 {budget ? (
                   <p className={cn("mt-1 text-sm", used > 1 ? "text-destructive" : used > 0.85 ? "text-warning" : "text-muted-foreground")}>
                     {used > 1
@@ -130,7 +137,7 @@ export default function DashboardPage() {
                 aria-valuenow={Math.min(100, Math.round(used * 100))}
               >
                 <div
-                  className={cn("h-full rounded-full transition-[width]", used > 1 ? "bg-destructive" : used > 0.85 ? "bg-warning" : "bg-primary")}
+                  className={cn("h-full rounded-full transition-[width,background-color] duration-500 [transition-timing-function:var(--ease-in-out)]", used > 1 ? "bg-destructive" : used > 0.85 ? "bg-warning" : "bg-primary")}
                   style={{ width: `${Math.min(100, used * 100)}%` }}
                 />
               </div>
@@ -204,7 +211,7 @@ export default function DashboardPage() {
             {stats.inMonth.length === 0 ? (
               <p className="py-6 text-sm text-muted-foreground">No expenses this month yet.</p>
             ) : (
-              <ul className="divide-y">
+              <ul className="stagger divide-y">
                 {stats.inMonth.slice(0, 8).map((e) => (
                   <ExpenseRow key={e.id} expense={e} onEdit={openEdit} />
                 ))}
