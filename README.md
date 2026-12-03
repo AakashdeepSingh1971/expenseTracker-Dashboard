@@ -1,99 +1,65 @@
-## 💰 Expense Tracker Dashboard
+# Ledgerly
 
-A modern, interactive **Spending Analytics Dashboard** built with **Next.js (App Router)**, **TypeScript**, and **Tailwind CSS** — helping users manage and visualize their expenses with charts, category breakdowns, and smart insights.
+A private expense tracker for India.
+- **Personal spending stays on your device.** No account is needed, and it works offline.
+- **Group costs are split with end-to-end encryption.** The server stores only ciphertext.
 
----
+## Features
 
-### 🚀 Features
+- **Personal ledger on your device** (IndexedDB), with a monthly budget, a 6-month trend and a category breakdown, all in ₹.
+- **Spreadsheet-style table:** edit cells in place (Enter moves down, Esc reverts), with a quick-add row, filters and search. Phones get a list view by default.
+- **Export** to Excel (.xlsx) or CSV.
+- **Accounts** (email and password), needed only for backup and groups.
+- **End-to-end encryption** (WebCrypto: AES-256-GCM, PBKDF2, ECDH P-256):
+  - encrypted backup and restore
+  - a recovery key for a forgotten passphrase
+  - a "start over" reset as a last resort
+- **Groups:**
+  - invite by email
+  - equal or exact splits
+  - balances and "who pays whom"
+  - record payments
+  - remove members only at a zero balance
+  - re-share access to a member who reset their keys
+- **PWA:** installable, with an app-shell cache and an offline page.
+- **Light and dark mode,** plus "match device".
 
-- 🔐 **JWT Authentication** (Login & Signup with token-based sessions)
-- 📊 **Dynamic Spending Charts** – visualizes monthly expenses and categories
-- 💡 **Smart Stats Cards** – total spent, savings, top categories & comparisons
-- 📁 **File Uploads** (receipts via `uploadthing`)
-- 🧾 **Recent Transactions** – with date formatting and quick previews
-- ⚙️ **Fully Modular API** routes under `/app/api`
-- 🎨 **UI Components** powered by ShadCN + Framer Motion animations
-- 💬 **Toast notifications** using `sonner`
-- 💻 **Type-safe** backend & frontend with TypeScript and Zod validation
+How it fits together: [FLOW.md](FLOW.md). Why it's built this way: [DECISIONS.md](DECISIONS.md).
 
----
+## Stack
 
-### 🧩 Tech Stack
+| Layer | Tech |
+|---|---|
+| App | Next.js 16 (App Router), React 19, TypeScript |
+| UI | Tailwind CSS, Radix/shadcn primitives, Recharts, Schibsted Grotesk |
+| Device storage | IndexedDB (no library) |
+| Crypto | WebCrypto only |
+| Server | Next.js route handlers, zod 4 validation |
+| Database | MongoDB via Mongoose (ciphertext, wrapped keys, memberships, rate limits) |
+| Data fetching | TanStack Query |
 
-| Layer             | Technology                                 |
-| ----------------- | ------------------------------------------ |
-| **Frontend**      | Next.js (App Router), React 19, TypeScript |
-| **Styling**       | Tailwind CSS, ShadCN/UI, Framer Motion     |
-| **Backend**       | Next.js API Routes, JWT Auth, MongoDB      |
-| **Validation**    | Zod                                        |
-| **Database**      | Mongoose (MongoDB)                         |
-| **Notifications** | Sonner                                     |
-| **Data Fetching** | React Query + native fetch helper          |
+## Setup
 
----
-
-### 🛠️ Setup & Installation
-
-1. **Clone the repo**
-
-   ```bash
-   git clone https://github.com/your-username/expenseTracker-Dashboard.git
-   cd expenseTracker-Dashboard
-   ```
-
-2. **Install dependencies**
-
-   ```bash
-   npm install --legacy-peer-deps
-   ```
-
-3. **Create `.env.local`**
-
-   ```bash
-   JWT_SECRET=your-secret-key
-   MONGODB_URI=your-mongodb-uri
-   NEXT_PUBLIC_API_URL=http://localhost:3000
-   ```
-
-4. **Run the development server**
-
-   ```bash
-   npm run dev
-   ```
-
-   App runs at 👉 [http://localhost:3000](http://localhost:3000)
-
----
-
-### 🧱 Project Structure
-
-```
-app/
- ├── api/              # Backend API routes
- │    ├── auth/        # Login, Signup, Me
- │    └── expenses/    # Expense CRUD + Stats
- ├── components/       # UI and Dashboard Components
- ├── lib/              # API helpers, JWT utils, DB setup
- ├── models/           # MongoDB Models (User, Expense)
- ├── auth/page.tsx     # Auth UI (Login/Signup)
- ├── page.tsx          # Main Dashboard
- ├── layout.tsx        # Root layout
- └── NotFound.tsx      # Custom 404
+```bash
+npm install --legacy-peer-deps
+cp .env.example .env.local   # then fill in MONGODB_URI and SESSION_SECRET
+npm run dev                  # http://localhost:3000
 ```
 
----
+Personal mode works without MongoDB. Sign-in, backup and groups need it.
 
-### 📈 Future Enhancements
+## Scripts
 
-- 🔍 Advanced search & filtering
-- 📆 Date range analytics
-- 🧾 Export transactions (CSV/PDF)
-- 📱 Mobile-friendly PWA support
-- 💳 AI-based spending categorization
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server (the service worker is off in dev) |
+| `npm run build` / `npm start` | Production build / server (the service worker is on) |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm test` | Unit tests for crypto, splits, money and request schemas (`node --test`) |
 
----
+## Deploying (Vercel)
 
-### 🧑‍💻 Author
-
-**Developed by:** [Your Name]
-✨ Built with passion for clean design and insightful data visualization.
+1. Set `MONGODB_URI` and `SESSION_SECRET` in the project's environment variables.
+2. Allow Vercel's egress IPs in Atlas's network access list (or 0.0.0.0/0 on the free tier).
+3. HTTPS is required for the service worker and for `Secure` cookies.

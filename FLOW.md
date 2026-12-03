@@ -1,0 +1,77 @@
+# How Ledgerly works
+
+Ledgerly is a Next.js app with two storage modes.
+- **Personal expenses** live only on the device, in IndexedDB.
+- **Group expenses and optional backups** live in MongoDB, encrypted on the device before upload.
+
+The server never sees an amount, note, category, date or group name.
+
+## Pages
+
+| Route | What it does | Key files |
+|---|---|---|
+| `/` | Home page: features, how it works, privacy, and the "your phone vs our server" demo | `app/page.tsx`, `app/components/landing/LedgerDemo.tsx` |
+| `/dashboard` | Month overview: spent vs budget, 6-month chart, categories, recent | `app/(app)/dashboard/page.tsx` |
+| `/expenses` | Spreadsheet-style editable table (list view by default on phones), filters, CSV/XLSX export | `app/(app)/expenses/page.tsx`, `app/components/app/EditableTable.tsx` |
+| `/groups`, `/groups/[id]` | Encrypted groups: add/split expenses, balances, settle up, members | `app/(app)/groups/**`, `app/components/app/GroupDialogs.tsx` |
+| `/settings` | Theme, budget, account, encryption (setup/unlock/recover/reset), backup, export, delete | `app/(app)/settings/page.tsx`, `app/components/app/EncryptionPanels.tsx` |
+| `/login` | Sign in / create account (only needed for backup and groups) | `app/login/page.tsx` |
+| `/offline` | Fallback page served by the service worker | `app/offline/page.tsx`, `public/sw.js` |
+
+## Data flow
+
+```mermaid
+flowchart LR
+  subgraph Device
+    UI[React pages] --> L[ledger.ts<br/>personal store]
+    L <--> IDB[(IndexedDB<br/>ledger + unlocked keys)]
+    UI --> V[vault.tsx<br/>session + keys]
+    UI --> G[groups.ts<br/>react-query]
+    V & G & B[backup.ts] --> C[crypto.ts<br/>WebCrypto]
+  end
+  C -- "ciphertext + wrapped keys only" --> API[Next.js route handlers<br/>app/api/**]
+  API -- "route(): DB connect, CSRF check, errors<br/>requireUser / requireGroupMember" --> DB[(MongoDB<br/>users, backups, groups,<br/>memberships, entries, rate limits)]
+```
+
+### Personal ledger
+`app/lib/client/ledger.ts` is a small external store (`useSyncExternalStore`) backed by one IndexedDB key.
+- All totals are computed on the device.
+- Amounts are integer paise (`app/lib/money.ts`).
+- If the browser blocks storage, loading gives up after 4 seconds. Data then stays in memory and the app shell shows a warning.
+
+### Keys (see `app/lib/crypto.ts` for the full layout)
+1. **Turning on encryption** (Settings) creates a random master key and an ECDH P-256 key pair.
+   - The master key is wrapped twice: with PBKDF2(passphrase, 600k iterations) and with PBKDF2(recovery key).
+   - The resulting bundle goes to `PUT /api/keys`.
+   - The recovery key is shown once.
+2. **Unlocking** fetches the bundle and unwraps it on the device. The resulting non-extractable `CryptoKey`s are kept in IndexedDB, so the device stays unlocked until "Lock this device" or sign out.
+3. **Forgot passphrase:** the recovery key unwraps the master key, which is re-wrapped with a new passphrase (`mode: "update-passphrase"`; the server checks nothing else changed).
+4. **Lost both:** `mode: "reset"`. New keys are created, the server deletes the backup, and every membership's `wrappedKey` is cleared. Another member then presses "Re-share access".
+
+### Backup
+`backup.ts` encrypts the whole ledger with the master key and calls `PUT /api/backup` with a single blob. Restore downloads it, decrypts it and replaces the local ledger.
+
+### Groups
+- **Create:** a random group key is generated. The name is encrypted with it, and the key is wrapped to your own public key.
+- **Invite (owner):** `GET /api/users/lookup` returns the invitee's public key. The group key is wrapped to it, then `POST /members`.
+- **Entries** (expense or settlement) are encrypted with the group key. Balances and "who pays whom" come from `app/lib/split.ts`, computed on the device.
+- **Remove or leave:** the app refuses while the member's balance is non-zero. The owner can record "settled outside the app" or "write off", both of which move the balance to the owner. The server sets `removedAt` and clears `wrappedKey`; the row stays so history shows "former member". The key is not rotated (DECISIONS.md).
+- **No realtime:** an open group polls every 20 seconds and refetches on focus.
+
+### Server rules (`app/lib/server/http.ts`)
+- Every route uses the `route()` wrapper:
+  - DB connection via a shared promise
+  - writes from another origin blocked via `Origin` / `Sec-Fetch-Site`
+  - zod errors returned as 400
+  - unexpected errors returned as a generic 500
+- **Sessions:** an HS256 JWT in an httpOnly, SameSite=Lax cookie (`session.ts`), 30 days. `SESSION_SECRET` is required, with no fallback.
+- **Group access:** every group route calls `requireGroupMember()`. A non-member gets 404, so group ids can't be probed.
+- **Rate limits** use Mongo TTL counters:
+  - login: 10 per email and 50 per IP, per 15 minutes
+  - signup: 10 per IP per hour
+  - user lookup: 30 per user per hour
+
+### PWA
+- `app/manifest.ts` defines the app, and PNG icons are generated at build by `app/icons/[variant]/route.tsx`.
+- `public/sw.js` caches the app shell and hashed static files. It never caches `/api/*`.
+- The worker is registered only in production builds.
