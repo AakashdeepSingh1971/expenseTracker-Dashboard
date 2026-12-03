@@ -1,0 +1,299 @@
+"use client";
+
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
+import { CATEGORIES, CATEGORY_COLORS, type Category } from "@/lib/categories";
+import { formatINR, paiseToRupeesString, parseRupees, todayISO } from "@/lib/money";
+import { addExpense, updateExpense, type PersonalExpense } from "@/lib/client/ledger";
+import { deleteWithUndo } from "./ExpenseRow";
+import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+
+// Spreadsheet-feel table: every cell is a real input, saved when you leave it.
+// Enter moves down a row (like Excel), Esc reverts, Tab moves right, arrows move up/down in text cells.
+
+type Col = "date" | "category" | "note" | "amount";
+
+
+const cellBase =
+  "h-10 w-full bg-transparent px-3 text-sm outline-none transition-colors hover:bg-muted/60 focus:bg-card focus:ring-2 focus:ring-inset focus:ring-ring";
+
+function focusCell(table: HTMLElement | null, row: number, col: Col) {
+  table?.querySelector<HTMLElement>(`[data-row="${row}"][data-col="${col}"]`)?.focus();
+}
+
+function moveKeys(e: KeyboardEvent<HTMLElement>, row: number, col: Col, textual: boolean) {
+  const table = e.currentTarget.closest("table");
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).blur();
+    requestAnimationFrame(() => focusCell(table, row + 1, col));
+  } else if (textual && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    e.preventDefault();
+    focusCell(table, row + (e.key === "ArrowDown" ? 1 : -1), col);
+  }
+}
+
+function TextCell({
+  value,
+  row,
+  col,
+  label,
+  onCommit,
+  align = "left",
+  parse,
+}: {
+  value: string;
+  row: number;
+  col: Col;
+  label: string;
+  onCommit: (v: string) => void;
+  align?: "left" | "right";
+  parse?: (v: string) => boolean;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [invalid, setInvalid] = useState(false);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setDraft(value);
+  }, [value]);
+
+  return (
+    <input
+      data-row={row}
+      data-col={col}
+      aria-label={label}
+      aria-invalid={invalid}
+      value={draft}
+      inputMode={col === "amount" ? "decimal" : undefined}
+      maxLength={200}
+      onFocus={(e) => {
+        focused.current = true;
+        e.currentTarget.select();
+      }}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        setInvalid(false);
+      }}
+      onBlur={() => {
+        focused.current = false;
+        if (draft === value) return;
+        if (parse && !parse(draft)) {
+          setInvalid(true);
+          toast.error("Enter an amount above ₹0, like 250 or 99.50");
+          setDraft(value);
+          return;
+        }
+        onCommit(draft);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          setDraft(value);
+          setInvalid(false);
+          requestAnimationFrame(() => e.currentTarget?.blur());
+          return;
+        }
+        moveKeys(e, row, col, true);
+      }}
+      className={cn(cellBase, align === "right" && "num text-right font-medium", invalid && "ring-2 ring-destructive")}
+    />
+  );
+}
+
+function CategoryCell({ value, row, onCommit }: { value: Category; row: number; onCommit: (c: Category) => void }) {
+  return (
+    <div className="relative">
+      <span className="pointer-events-none absolute left-3 top-1/2 size-2 -translate-y-1/2 rounded-full" style={{ background: CATEGORY_COLORS[value] }} />
+      <select
+        data-row={row}
+        data-col="category"
+        aria-label="Category"
+        value={value}
+        onChange={(e) => onCommit(e.target.value as Category)}
+        onKeyDown={(e) => moveKeys(e, row, "category", false)}
+        className={cn(cellBase, "cursor-pointer appearance-none pl-7")}
+      >
+        {CATEGORIES.map((c) => (
+          <option key={c}>{c}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function DateCell({ value, row, onCommit }: { value: string; row: number; onCommit: (d: string) => void }) {
+  return (
+    <input
+      type="date"
+      data-row={row}
+      data-col="date"
+      aria-label="Date"
+      value={value}
+      max="2100-12-31"
+      onChange={(e) => e.target.value && onCommit(e.target.value)}
+      onKeyDown={(e) => moveKeys(e, row, "date", false)}
+      className={cn(cellBase, "num")}
+    />
+  );
+}
+
+/** The always-present first row for typing a new expense quickly. */
+function QuickAddRow() {
+  const [date, setDate] = useState(todayISO());
+  const [category, setCategory] = useState<Category>("Food");
+  const [note, setNote] = useState("");
+  const [amount, setAmount] = useState("");
+  const amountRef = useRef<HTMLInputElement>(null);
+
+  async function save() {
+    const paise = parseRupees(amount);
+    if (!paise || paise <= 0) {
+      toast.error("Enter an amount above ₹0 to add the row");
+      amountRef.current?.focus();
+      return;
+    }
+    await addExpense({ date, category, note: note.trim(), amount: paise });
+    setNote("");
+    setAmount("");
+    toast.success("Expense added");
+  }
+
+  const onKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void save();
+    }
+  };
+
+  return (
+    <tr className="border-b bg-accent/40">
+      <td className="p-0">
+        <input type="date" aria-label="New expense date" value={date} onChange={(e) => setDate(e.target.value)} onKeyDown={onKey} className={cn(cellBase, "num")} />
+      </td>
+      <td className="p-0">
+        <select aria-label="New expense category" value={category} onChange={(e) => setCategory(e.target.value as Category)} onKeyDown={onKey} className={cn(cellBase, "cursor-pointer")}>
+          {CATEGORIES.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </td>
+      <td className="p-0">
+        <input aria-label="New expense note" placeholder="Type a new row and press Enter" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} onKeyDown={onKey} className={cellBase} />
+      </td>
+      <td className="p-0">
+        <input
+          ref={amountRef}
+          aria-label="New expense amount"
+          inputMode="decimal"
+          placeholder="₹0"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          onKeyDown={onKey}
+          className={cn(cellBase, "num text-right font-medium")}
+        />
+      </td>
+      <td className="p-0 pr-1 text-right">
+        <button type="button" onClick={() => void save()} className="h-8 rounded-md px-3 text-xs font-medium text-primary hover:bg-accent">
+          Add
+        </button>
+      </td>
+    </tr>
+  );
+}
+
+export type SortKey = "date" | "amount";
+
+export function EditableTable({
+  rows,
+  sort,
+  onSort,
+}: {
+  rows: PersonalExpense[];
+  sort: { key: SortKey; dir: "asc" | "desc" };
+  onSort: (key: SortKey) => void;
+}) {
+  const total = rows.reduce((a, r) => a + r.amount, 0);
+  const SortIcon = sort.dir === "asc" ? ArrowUp : ArrowDown;
+
+  const header = (key: SortKey, label: string, right = false) => (
+    <th scope="col" aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={cn("p-0 font-medium", right && "text-right")}>
+      <button type="button" onClick={() => onSort(key)} className={cn("inline-flex h-10 w-full items-center gap-1 px-3 hover:text-foreground", right && "justify-end")}>
+        {label}
+        {sort.key === key && <SortIcon className="size-3.5" />}
+      </button>
+    </th>
+  );
+
+  return (
+    // `relative` makes absolutely positioned children (e.g. sr-only labels) clip with the scroller,
+    // otherwise they escape it and widen the whole page on phones.
+    <div className="relative overflow-x-auto rounded-xl border bg-card">
+      <table className="w-full min-w-[640px] border-collapse text-sm">
+        <colgroup>
+          <col className="w-40" />
+          <col className="w-44" />
+          <col />
+          <col className="w-36" />
+          <col className="w-14" />
+        </colgroup>
+        <thead className="border-b text-left text-xs text-muted-foreground">
+          <tr>
+            {header("date", "Date")}
+            <th scope="col" className="px-3 font-medium">Category</th>
+            <th scope="col" className="px-3 font-medium">Note</th>
+            {header("amount", "Amount", true)}
+            <th scope="col"><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <QuickAddRow />
+          {rows.map((r, i) => (
+            <tr key={r.id} className="group border-b last:border-b-0">
+              <td className="p-0">
+                <DateCell value={r.date} row={i} onCommit={(date) => void updateExpense(r.id, { date })} />
+              </td>
+              <td className="p-0">
+                <CategoryCell value={r.category} row={i} onCommit={(category) => void updateExpense(r.id, { category })} />
+              </td>
+              <td className="p-0">
+                <TextCell value={r.note} row={i} col="note" label="Note" onCommit={(note) => void updateExpense(r.id, { note: note.trim() })} />
+              </td>
+              <td className="p-0">
+                <TextCell
+                  value={paiseToRupeesString(r.amount)}
+                  row={i}
+                  col="amount"
+                  label="Amount in rupees"
+                  align="right"
+                  parse={(v) => (parseRupees(v) ?? 0) > 0}
+                  onCommit={(v) => void updateExpense(r.id, { amount: parseRupees(v)! })}
+                />
+              </td>
+              <td className="p-0 text-center">
+                <button
+                  type="button"
+                  aria-label={`Delete ${r.note || r.category} on ${r.date}`}
+                  onClick={() => void deleteWithUndo(r)}
+                  className="grid size-9 place-items-center rounded-md text-muted-foreground opacity-60 hover:bg-muted hover:text-destructive group-hover:opacity-100 focus:opacity-100"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-t bg-muted/40 font-medium">
+            <td className="px-3 py-3" colSpan={3}>
+              {rows.length} {rows.length === 1 ? "expense" : "expenses"}
+            </td>
+            <td className="num px-3 py-3 text-right">{formatINR(total)}</td>
+            <td />
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+

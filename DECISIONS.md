@@ -1,0 +1,63 @@
+# Decisions
+
+Newest first. Only choices that are costly to reverse.
+
+## 2026-12-03 — Start fresh; no migration of existing Mongo data
+
+**Context:** The app was a dummy project; the Mongo database holds no real data.
+**Decision:** Drop the current `User`/`Expense` collections and design new schemas around encryption.
+**Alternatives:** Migrate existing rows (nothing to migrate).
+**Consequences:** Free to change every model and API shape. Existing test logins stop working.
+
+## 2026-12-03 — MongoDB stays as the cloud store (not Supabase)
+
+**Context:** Group expenses and personal backups need a server store. Supabase's free-tier project limit is already used by other projects.
+**Decision:** Keep MongoDB (Mongoose) behind Next.js route handlers. Next.js API routes are the only backend; remove the `/api/*` rewrites to an external host and the Express/Vite leftovers.
+**Alternatives:** Supabase Postgres + RLS + Realtime (no free slot); sharing Two Ribbons' Supabase project (rejected: shared auth users and anon key across unrelated apps).
+**Consequences:** No database-level row security: every group route must call one shared `requireGroupMember()` check. No Realtime: group screens refresh by polling and refetch-on-focus. The DB stores only ciphertext and key material.
+
+## 2026-12-03 — Personal data local-first; groups in the cloud
+
+**Context:** Users want personal spending private and on their own device; groups need shared data.
+**Decision:** Personal expenses live in IndexedDB on the device and work without login. Sign-in is needed only for encrypted backup or groups. Group expenses are stored in MongoDB.
+**Alternatives:** Everything server-side (less private); everything local (no groups).
+**Consequences:** Clearing browser data or losing the phone loses personal data unless encrypted backup is on. Request persistent storage (`navigator.storage.persist()`). Personal totals are computed on the device.
+
+## 2026-12-03 — End-to-end encryption for personal backups and group expenses
+
+**Context:** Amounts and descriptions must not be readable by the server or the admin.
+**Decision:** WebCrypto only, no crypto library.
+- Each user has a random master key (AES-256-GCM). The server stores two wrapped copies: one wrapped by a passphrase-derived key (PBKDF2, high iteration count) and one by a recovery key shown once at setup.
+- Each user has an ECDH P-256 key pair; the private key is wrapped by the master key.
+- Each group has a random group key, wrapped to each member's public key and stored on their membership.
+- Personal backup is one encrypted snapshot blob per user. Group expenses are encrypted per entry.
+**Alternatives:** Server-side encryption at rest only (admin can read); no backup (data loss).
+**Consequences:** Server cannot compute totals, splits or search; all done on the device. Losing both the passphrase and the recovery key loses personal data permanently (say so in the UI). Group data is recoverable while any member keeps access: another member can re-wrap the group key for someone who lost theirs.
+
+## 2026-12-03 — Removing a group member revokes access without key rotation
+
+**Context:** The owner wants removal to be simple: revoke access, no new key.
+**Decision:** Removal sets `removedAt` on the membership and clears its wrapped key; the API then refuses all reads and writes for that user. The row is kept so history can show "former member". The group key is not rotated. A member with a non-zero balance cannot be removed or leave until the balance is settled or written off (recorded in group history; clearing moves the balance to the owner).
+**Alternatives:** Rotate the group key and re-encrypt on removal (stronger, more complex).
+**Consequences:** Known risk: a removed member still holds the old group key, so data they saved earlier, or a future DB leak, could be decrypted by them. Acceptable for friend/family expense splitting. Rotation can be added later without a schema change. The zero-balance rule is enforced in the app only, because the server can't read amounts; a modified client could skip it.
+
+## 2026-12-03 — Auth: httpOnly cookie sessions, one secret, no fallback
+
+**Context:** Current auth stores a JWT in localStorage, has mismatched fallback secrets (`"secret"` vs `""`), logs plaintext passwords, and its middleware protects nothing.
+**Decision:** For now, a hand-rolled HS256 JWT (jsonwebtoken) in an httpOnly, Secure, SameSite=Lax cookie, 30 days, signed with `SESSION_SECRET` (32+ characters, no fallback). Writes are also checked with Origin / Sec-Fetch-Site. Login and signup are rate-limited with Mongo TTL counters, and bcrypt cost is 12. **This is interim:** the security checklist asks for a proven auth library, and stateless JWTs can't be revoked before they expire. Moving to Better Auth (Mongo adapter, database sessions) is the top follow-up.
+**Alternatives:** Keep a Bearer token in localStorage (XSS can steal it); adopt Better Auth or Auth.js now (bigger change, new dependency).
+**Consequences:** The login password is never used as an encryption key. "Sign out" only clears this browser's cookie; other devices stay signed in until the 30 days run out. Swapping to a library later changes only `session.ts`, the auth routes and `requireUser()`.
+
+## 2026-12-03 — Excel features: export + editable table; no import yet
+
+**Context:** Some users prefer spreadsheet-style entry and Excel files.
+**Decision:** A hand-built editable table with no grid library. Every cell is a native input, saved when you leave it; Enter moves down, Esc reverts, and there's a quick-add row. Phones default to a list view, with the table one tap away. Export to CSV (no library, protected against formula injection) and .xlsx (ExcelJS, loaded only when someone exports), both built on the device. Import is cut until requested.
+**Alternatives:** A grid library (Glide Data Grid, react-data-grid, TanStack Table; Handsontable and AG Grid ruled out over licence and paid features); export only.
+**Consequences:** No new grid dependency, but range selection, block copy/paste and undo history aren't available. Personal rows are local, so edits never reach the server. Keyboard and mobile behaviour must be tested by hand.
+
+## 2026-12-03 — Upgrade to zod 4 and Next 16.5
+
+**Context:** `npm audit` reported a critical Next.js advisory (fixed in 16.5.0) and a high zod advisory (memory exhaustion on oversized collections, fixed only in zod 4).
+**Decision:** Upgrade both. zod is used only in `app/lib/server/schemas.ts`, the user lookup route and the route wrapper (`err.issues`).
+**Alternatives:** Stay on zod 3 and rely on the size limits in the schemas.
+**Consequences:** zod 3 code patterns (`.errors`) don't work any more. ExcelJS still pulls an old `uuid` (moderate); it isn't reachable in our use, so it's accepted.

@@ -1,26 +1,14 @@
-import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { User } from "@/models/User";
-import "@/lib/db";
+import { route, readBody, json, fail, rateLimit, clientIp } from "@/lib/server/http";
+import { signupSchema } from "@/lib/server/schemas";
+import { User } from "@/lib/server/models";
+import { startSession } from "@/lib/server/session";
 
-export async function POST(req: Request) {
-  try {
-    const { email, password } = await req.json();
-    if (!email || !password) {
-      return NextResponse.json({ message: "Email and password required" }, { status: 400 });
-    }
-
-    const existing = await User.findOne({ email });
-    if (existing) {
-      return NextResponse.json({ message: "User already exists" }, { status: 400 });
-    }
-
-    const hashed = await bcrypt.hash(password, 10);
-    const user = await User.create({ email, password: hashed });
-
-    return NextResponse.json({ user: { _id: user._id, email: user.email } });
-  } catch (err) {
-    console.error(err);
-    return NextResponse.json({ message: "Signup failed" }, { status: 500 });
-  }
-}
+export const POST = route(async (req) => {
+  const { name, email, password } = await readBody(req, signupSchema);
+  await rateLimit(`signup:ip:${clientIp(req)}`, 10, 60 * 60);
+  if (await User.exists({ email })) throw fail(409, "An account with this email already exists. Sign in instead.");
+  const user = await User.create({ name, email, passwordHash: await bcrypt.hash(password, 12) });
+  await startSession(String(user._id));
+  return json({ user: { id: String(user._id), name: user.name, email: user.email, hasKeys: false } });
+});
