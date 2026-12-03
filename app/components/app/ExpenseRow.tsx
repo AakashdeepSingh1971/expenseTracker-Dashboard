@@ -15,7 +15,7 @@ export async function deleteWithUndo(e: PersonalExpense) {
 export function ExpenseRow({ expense, onEdit }: { expense: PersonalExpense; onEdit: (e: PersonalExpense) => void }) {
   const day = new Date(`${expense.date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
   return (
-    <li className="flex items-center gap-3 py-3">
+    <li className="animate-enter flex items-center gap-3 py-3">
       <span className="size-2.5 shrink-0 rounded-full" style={{ background: CATEGORY_COLORS[expense.category] }} aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{expense.note || expense.category}</p>
@@ -28,7 +28,7 @@ export function ExpenseRow({ expense, onEdit }: { expense: PersonalExpense; onEd
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label={`Actions for ${expense.note || expense.category}`}
-          className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="transition-ui grid size-11 sm:size-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <MoreHorizontal className="size-4" />
         </DropdownMenuTrigger>

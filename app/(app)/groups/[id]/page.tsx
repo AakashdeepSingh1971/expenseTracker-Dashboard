@@ -162,12 +162,12 @@ function GroupView({ id }: { id: string }) {
           {entries.length === 0 ? (
             <p className="py-8 text-sm text-muted-foreground">No expenses yet. Add the first one, like the cab from the airport.</p>
           ) : (
-            <ul className="divide-y">
+            <ul className="stagger divide-y">
               {entries.map((e) => {
                 const d = e.data;
                 const canDelete = e.authorId === meId || isOwner;
                 return (
-                  <li key={e.id} className="flex items-center gap-3 py-3">
+                  <li key={e.id} className="animate-enter flex items-center gap-3 py-3">
                     <div className="min-w-0 flex-1">
                       {d.kind === "expense" ? (
                         <>
@@ -197,7 +197,7 @@ function GroupView({ id }: { id: string }) {
                         type="button"
                         aria-label="Delete entry"
                         onClick={() => deleteEntry.mutate(e.id, { onSuccess: () => toast.success("Entry deleted") })}
-                        className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
+                        className="transition-ui grid size-11 sm:size-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
                       >
                         <Trash2 className="size-4" />
                       </button>
@@ -263,7 +263,7 @@ function GroupView({ id }: { id: string }) {
                         aria-label={m.userId === meId ? "Leave group" : `Remove ${m.name}`}
                         title={m.userId === meId ? "Leave group" : "Remove from group"}
                         onClick={() => setRemoving(m)}
-                        className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
+                        className="transition-ui grid size-11 sm:size-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
                       >
                         <UserMinus className="size-4" />
                       </button>

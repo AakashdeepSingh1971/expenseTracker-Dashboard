@@ -97,7 +97,7 @@ export function ExpenseDialog({ open, onOpenChange, editing }: Props) {
                   aria-pressed={category === c}
                   onClick={() => setCategory(c)}
                   className={cn(
-                    "inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors hover:bg-muted",
+                    "inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm transition-ui hover:bg-muted",
                     category === c && "border-primary bg-accent text-accent-foreground hover:bg-accent",
                   )}
                 >

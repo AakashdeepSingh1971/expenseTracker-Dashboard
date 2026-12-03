@@ -40,7 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                  "flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-ui hover:bg-muted hover:text-foreground",
                   active && "bg-accent font-medium text-accent-foreground hover:bg-accent hover:text-accent-foreground",
                 )}
               >
@@ -89,11 +89,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               href={href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] text-muted-foreground",
+                "transition-ui flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] text-muted-foreground active:scale-95",
                 active && "text-primary",
               )}
             >
-              <Icon className="size-5" />
+              <Icon className={cn("transition-ui size-5", active && "-translate-y-0.5")} />
               {label}
             </Link>
           );

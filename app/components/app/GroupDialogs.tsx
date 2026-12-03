@@ -118,7 +118,7 @@ export function GroupExpenseDialog({
                     role="radio"
                     aria-checked={mode === m}
                     onClick={() => setMode(m)}
-                    className={cn("h-8 rounded-md px-3 text-xs text-muted-foreground", mode === m && "bg-card text-foreground shadow-sm")}
+                    className={cn("transition-ui h-11 sm:h-8 rounded-md px-3 text-xs text-muted-foreground", mode === m && "bg-card text-foreground shadow-sm")}
                   >
                     {m === "equal" ? "Equally" : "Exact amounts"}
                   </button>

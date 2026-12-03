@@ -82,7 +82,7 @@ export default function ExpensesPage() {
                 role="radio"
                 aria-checked={view === v}
                 onClick={() => setView(v)}
-                className={cn("inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm text-muted-foreground", view === v && "bg-card text-foreground shadow-sm")}
+                className={cn("transition-ui inline-flex h-11 sm:h-9 items-center gap-1.5 rounded-md px-3 text-sm text-muted-foreground", view === v && "bg-card text-foreground shadow-sm")}
               >
                 <Icon className="size-4" /> {label}
               </button>
@@ -120,7 +120,7 @@ export default function ExpensesPage() {
               role="radio"
               aria-checked={allTime === o.v}
               onClick={() => setAllTime(o.v)}
-              className={cn("h-9 rounded-md px-3 text-sm text-muted-foreground", allTime === o.v && "bg-card text-foreground shadow-sm")}
+              className={cn("transition-ui h-11 sm:h-9 rounded-md px-3 text-sm text-muted-foreground", allTime === o.v && "bg-card text-foreground shadow-sm")}
             >
               {o.label}
             </button>
@@ -147,7 +147,7 @@ export default function ExpensesPage() {
       {!ledger.loaded ? (
         <Skeleton className="h-80 w-full rounded-xl" />
       ) : (
-        <>
+        <div key={view} className="animate-enter-soft">
           {view === "table" ? (
             <EditableTable
               rows={liveRows}
@@ -156,7 +156,7 @@ export default function ExpensesPage() {
             />
           ) : liveRows.length > 0 ? (
             <section className="rounded-xl border bg-card px-4">
-              <ul className="divide-y">
+              <ul className="stagger divide-y">
                 {liveRows.map((e) => (
                   <ExpenseRow key={e.id} expense={e} onEdit={(x) => { setEditing(x); setDialogOpen(true); }} />
                 ))}
@@ -174,7 +174,7 @@ export default function ExpensesPage() {
                 : "No expenses match these filters."}
             </p>
           )}
-        </>
+        </div>
       )}
       <ExpenseDialog open={dialogOpen} onOpenChange={setDialogOpen} editing={editing} />
     </>

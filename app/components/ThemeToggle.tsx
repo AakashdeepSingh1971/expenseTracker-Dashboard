@@ -3,6 +3,7 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { cn } from "@/lib/utils";
 
 const OPTIONS = [
@@ -10,6 +11,13 @@ const OPTIONS = [
   { value: "dark", label: "Dark", Icon: Moon },
   { value: "system", label: "Match device", Icon: Monitor },
 ] as const;
+
+/** Cross-fade the page between themes where the browser supports View Transitions; otherwise switch instantly. */
+function switchTheme(apply: () => void) {
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!document.startViewTransition || reduce) return apply();
+  document.startViewTransition(() => flushSync(apply));
+}
 
 /** Three-way segmented control: light, dark, or follow the device. */
 export function ThemeToggle({ className }: { className?: string }) {
@@ -29,9 +37,9 @@ export function ThemeToggle({ className }: { className?: string }) {
             aria-checked={active}
             aria-label={label}
             title={label}
-            onClick={() => setTheme(value)}
+            onClick={() => switchTheme(() => setTheme(value))}
             className={cn(
-              "grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:text-foreground",
+              "transition-ui grid size-11 md:size-8 place-items-center rounded-md text-muted-foreground hover:text-foreground",
               active && "bg-card text-foreground shadow-sm",
             )}
           >
