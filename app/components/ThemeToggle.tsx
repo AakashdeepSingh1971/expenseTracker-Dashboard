@@ -19,6 +19,27 @@ function switchTheme(apply: () => void) {
   document.startViewTransition(() => flushSync(apply));
 }
 
+/** One 44px button for tight headers: cycles light → dark → match device. */
+export function ThemeCycleButton({ className }: { className?: string }) {
+  const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const i = Math.max(0, OPTIONS.findIndex((o) => o.value === theme));
+  const current = OPTIONS[mounted ? i : 2];
+  const next = OPTIONS[(i + 1) % OPTIONS.length];
+  return (
+    <button
+      type="button"
+      aria-label={`Theme: ${current.label}. Switch to ${next.label}`}
+      title={`Theme: ${current.label}`}
+      onClick={() => switchTheme(() => setTheme(next.value))}
+      className={cn("transition-ui grid size-11 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground active:scale-95", className)}
+    >
+      <current.Icon className="size-5" />
+    </button>
+  );
+}
+
 /** Three-way segmented control: light, dark, or follow the device. */
 export function ThemeToggle({ className }: { className?: string }) {
   const { theme, setTheme } = useTheme();
@@ -39,7 +60,7 @@ export function ThemeToggle({ className }: { className?: string }) {
             title={label}
             onClick={() => switchTheme(() => setTheme(value))}
             className={cn(
-              "transition-ui grid size-11 md:size-8 place-items-center rounded-md text-muted-foreground hover:text-foreground",
+              "transition-ui grid size-11 sm:size-9 place-items-center rounded-md text-muted-foreground hover:text-foreground",
               active && "bg-card text-foreground shadow-sm",
             )}
           >

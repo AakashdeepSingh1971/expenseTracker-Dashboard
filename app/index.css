@@ -69,6 +69,85 @@
     --input: 228 25% 24%;
     --ring: 246 80% 72%;
   }
+
+  /* Colour schemes (Settings → Appearance). The values above are "lavender".
+     Ember and Graphite share neutral zinc greys; only the accent differs.
+     `:not(.dark)` / `.dark` keep each scheme's light and dark values from overriding each other. */
+  [data-scheme="ember"]:not(.dark),
+  [data-scheme="graphite"]:not(.dark) {
+    --background: 240 5% 96%; /* #F4F4F5 */
+    --foreground: 240 6% 10%; /* #18181B */
+    --card: 0 0% 100%;
+    --card-foreground: 240 6% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 6% 10%;
+    --secondary: 240 5% 92%;
+    --secondary-foreground: 240 6% 10%;
+    --muted: 240 5% 93%;
+    --muted-foreground: 240 4% 34%; /* #52525B */
+    --border: 240 6% 88%;
+    --input: 240 6% 82%;
+    --destructive: 0 72% 45%;
+    --success: 152 60% 32%;
+  }
+
+  [data-scheme="ember"].dark,
+  [data-scheme="graphite"].dark {
+    --background: 240 7% 6%; /* #0E0E10, not pure black */
+    --foreground: 240 6% 93%;
+    --card: 240 6% 10%; /* #18181B */
+    --card-foreground: 240 6% 93%;
+    --popover: 240 6% 10%;
+    --popover-foreground: 240 6% 93%;
+    --secondary: 240 4% 16%;
+    --secondary-foreground: 240 6% 93%;
+    --muted: 240 4% 14%;
+    --muted-foreground: 240 5% 65%; /* #A1A1AA */
+    --border: 240 4% 18%;
+    --input: 240 4% 24%;
+    --destructive: 0 80% 64%;
+    --destructive-foreground: 240 7% 6%;
+    --success: 152 55% 50%;
+  }
+
+  /* Ember: burnt orange on light (white text 5.2:1), bright orange with black text on dark.
+     Warnings move to yellow so they don't blur into the orange accent. */
+  [data-scheme="ember"]:not(.dark) {
+    --primary: 17 88% 40%; /* #C2410C */
+    --primary-foreground: 0 0% 100%;
+    --accent: 34 100% 93%;
+    --accent-foreground: 15 79% 32%;
+    --ring: 17 88% 40%;
+    --warning: 40 96% 32%;
+  }
+
+  [data-scheme="ember"].dark {
+    --primary: 25 96% 61%; /* #FB8B3C */
+    --primary-foreground: 240 7% 6%;
+    --accent: 22 45% 15%;
+    --accent-foreground: 27 96% 72%;
+    --ring: 25 96% 61%;
+    --warning: 48 96% 53%;
+  }
+
+  /* Graphite: no hue at all; the accent is the ink colour. */
+  [data-scheme="graphite"]:not(.dark) {
+    --primary: 240 6% 10%;
+    --primary-foreground: 0 0% 100%;
+    --accent: 240 5% 90%;
+    --accent-foreground: 240 6% 10%;
+    --ring: 240 6% 10%;
+    --warning: 38 92% 38%;
+  }
+
+  [data-scheme="graphite"].dark {
+    --primary: 0 0% 96%;
+    --primary-foreground: 240 7% 6%;
+    --accent: 240 4% 20%;
+    --accent-foreground: 0 0% 98%;
+    --ring: 0 0% 96%;
+    --warning: 43 96% 56%;
+  }
 }
 
 @layer base {
@@ -160,5 +239,30 @@
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* iPhones zoom into any focused field under 16px and don't zoom back out. On phones, small
+   fields get 16px so the zoom never happens; pinch-zoom stays available for people who need it.
+   Element+class selectors outrank Tailwind's single-class text-sm/text-xs. */
+@media (max-width: 767px) {
+  input.text-sm,
+  input.text-xs,
+  select.text-sm,
+  select.text-xs,
+  textarea.text-sm,
+  textarea.text-xs,
+  input:not([class*="text-"]),
+  select:not([class*="text-"]),
+  textarea:not([class*="text-"]) {
+    font-size: 16px;
+  }
+}
+
+/* On touch phones, tapping a date field opens the native picker, so the calendar icon only
+   steals width (it clipped the date in the stacked expense rows). Desktop keeps it. */
+@media (max-width: 639px) and (pointer: coarse) {
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    display: none;
   }
 }

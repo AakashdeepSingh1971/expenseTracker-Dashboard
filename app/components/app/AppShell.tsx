@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { LayoutGrid, Settings, Table2, Users, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/Logo";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { ThemeCycleButton, ThemeToggle } from "@/components/ThemeToggle";
 import { useVault } from "@/lib/client/vault";
 import { useLedger } from "@/lib/client/ledger";
 import { cn } from "@/lib/utils";
@@ -30,7 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-dvh md:grid md:grid-cols-[232px_1fr]">
       {/* Desktop rail */}
       <aside className="sticky top-0 hidden h-dvh flex-col border-r bg-card/50 px-4 py-5 md:flex">
-        <Logo href="/dashboard" className="px-2" />
+        <Logo href="/?home" className="px-2" />
         <nav aria-label="Main" className="mt-8 flex flex-col gap-0.5">
           {NAV.map(({ href, label, Icon }) => {
             const active = isActive(pathname, href);
@@ -60,8 +60,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Mobile top bar */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-background/90 px-4 backdrop-blur md:hidden">
-        <Logo href="/dashboard" />
-        <ThemeToggle />
+        <Logo href="/?home" />
+        <ThemeCycleButton className="-mr-2" />
       </header>
 
       <main className="min-w-0 px-4 pb-28 pt-6 sm:px-6 md:px-10 md:pb-12 md:pt-10">

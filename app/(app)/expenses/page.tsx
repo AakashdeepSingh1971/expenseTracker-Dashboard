@@ -138,7 +138,7 @@ export default function ExpensesPage() {
             <option key={c}>{c}</option>
           ))}
         </select>
-        <div className="relative w-full sm:ml-auto sm:w-60">
+        <div className="relative min-w-40 flex-1 sm:ml-auto sm:w-60 sm:flex-none">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input aria-label="Search notes" placeholder="Search notes" value={query} onChange={(e) => setQuery(e.target.value)} className="pl-9" />
         </div>
