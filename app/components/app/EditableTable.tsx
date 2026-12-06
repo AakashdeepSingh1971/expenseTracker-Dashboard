@@ -2,10 +2,11 @@
 
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
-import { colorOf, type CategoryDef } from "@/lib/categories";
+import { colorOf, type CategoryDef, type CategoryLists } from "@/lib/categories";
 import { formatINR, paiseToRupeesString, parseRupees, todayISO } from "@/lib/money";
-import { addEntry, updateEntry, type EntryKind, type PersonalExpense } from "@/lib/client/ledger";
-import { groupByBook, type Book } from "@/lib/books";
+import { addEntry, updateEntry, type EntryKind, type KindedEntry } from "@/lib/client/ledger";
+import { flowTotals, groupByBook, type Book } from "@/lib/books";
+import { signedINR } from "./BalanceSummary";
 import { ALL_BOOKS } from "@/lib/client/activeBook";
 import { BookSwatch } from "./BookTabs";
 import { countLabel, deleteWithUndo } from "./ExpenseRow";
@@ -178,13 +179,44 @@ function BookSelect({ books, value, onChange, label, row }: { books: Book[]; val
   );
 }
 
-/** The always-present first row for typing a new expense quickly. */
-function QuickAddRow({ books, defaultBookId, showBook, kind, categories }: { books: Book[]; defaultBookId: string; showBook: boolean; kind: EntryKind; categories: CategoryDef[] }) {
+
+/** "Dr" / "Cr" tag shown inside the amount cell when debits and credits are listed together. */
+function KindTag({ kind }: { kind: EntryKind }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 rounded px-1 text-[11px] font-semibold leading-4",
+        kind === "credit" ? "bg-success/15 text-success" : "bg-muted text-muted-foreground",
+      )}
+    >
+      {kind === "credit" ? "Cr" : "Dr"}
+    </span>
+  );
+}
+
+/** The always-present first row for typing a new entry quickly. In the mixed view it has a Dr/Cr picker. */
+function QuickAddRow({
+  books,
+  defaultBookId,
+  showBook,
+  mode,
+  categories,
+}: {
+  books: Book[];
+  defaultBookId: string;
+  showBook: boolean;
+  mode: TableMode;
+  categories: CategoryLists;
+}) {
+  const [pickedKind, setKind] = useState<EntryKind>("debit");
+  const kind = mode === "all" ? pickedKind : mode;
+  const list = categories[kind];
   const noun = kind === "credit" ? "income" : "expense";
   const [date, setDate] = useState(todayISO());
   const [pickedCategory, setCategory] = useState("");
-  // Default to the first in the list; keep the pick while it still exists (it can be renamed or deleted).
-  const category = categories.some((c) => c.name === pickedCategory) ? pickedCategory : (categories[0]?.name ?? "Other");
+  // Default to the first in the list; keep the pick while it still exists (it can be renamed or deleted, or the kind switched).
+  const category = list.some((c) => c.name === pickedCategory) ? pickedCategory : (list[0]?.name ?? "Other");
   const [note, setNote] = useState("");
   const [amount, setAmount] = useState("");
   const [picked, setPicked] = useState(defaultBookId);
@@ -224,7 +256,7 @@ function QuickAddRow({ books, defaultBookId, showBook, kind, categories }: { boo
       )}
       <td className={cn("p-0", at.category)}>
         <select aria-label={kind === "credit" ? "New income source" : "New expense category"} value={category} onChange={(e) => setCategory(e.target.value)} onKeyDown={onKey} className={cn(cellBase, "cursor-pointer")}>
-          {categories.map(({ name: c }) => (
+          {list.map(({ name: c }) => (
             <option key={c}>{c}</option>
           ))}
         </select>
@@ -232,7 +264,22 @@ function QuickAddRow({ books, defaultBookId, showBook, kind, categories }: { boo
       <td className={cn("p-0", at.note)}>
         <input aria-label={`New ${noun} note`} placeholder={`New ${noun} note`} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} onKeyDown={onKey} className={cellBase} />
       </td>
-      <td className={cn("p-0", at.amount)}>
+      <td className={cn("relative p-0", at.amount)}>
+        {mode === "all" && (
+          <select
+            aria-label="Debit or credit"
+            value={kind}
+            onChange={(e) => setKind(e.target.value as EntryKind)}
+            onKeyDown={onKey}
+            className={cn(
+              "absolute left-1 top-1/2 z-10 h-9 -translate-y-1/2 cursor-pointer sm:h-7 appearance-none rounded px-1.5 text-xs font-semibold outline-none focus:ring-2 focus:ring-ring",
+              kind === "credit" ? "bg-success/15 text-success" : "bg-muted text-muted-foreground",
+            )}
+          >
+            <option value="debit">Dr</option>
+            <option value="credit">Cr</option>
+          </select>
+        )}
         <input
           ref={amountRef}
           aria-label={`New ${noun} amount`}
@@ -241,7 +288,7 @@ function QuickAddRow({ books, defaultBookId, showBook, kind, categories }: { boo
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           onKeyDown={onKey}
-          className={cn(cellBase, "num text-right font-medium")}
+          className={cn(cellBase, "num text-right font-medium", mode === "all" && "pl-11")}
         />
       </td>
       <td className={cn("p-0 pr-1 text-right", at.action)}>
@@ -254,6 +301,8 @@ function QuickAddRow({ books, defaultBookId, showBook, kind, categories }: { boo
 }
 
 export type SortKey = "date" | "amount";
+/** Which entries the table shows: debits, credits, or both together ("all"). */
+export type TableMode = EntryKind | "all";
 
 export function EditableTable({
   rows,
@@ -261,27 +310,30 @@ export function EditableTable({
   activeBook,
   sort,
   onSort,
-  kind = "debit",
+  mode,
   categories,
 }: {
-  rows: PersonalExpense[];
+  rows: KindedEntry[];
   books: Book[];
   /** "all" or a ledger id. */
   activeBook: string;
   sort: { key: SortKey; dir: "asc" | "desc" };
   onSort: (key: SortKey) => void;
-  /** "debit" (expenses, default) or "credit" (income). */
-  kind?: EntryKind;
-  /** Categories for debits, sources for credits. */
-  categories: CategoryDef[];
+  mode: TableMode;
+  categories: CategoryLists;
 }) {
-  const total = rows.reduce((a, r) => a + r.amount, 0);
+  const mixed = mode === "all";
   const SortIcon = sort.dir === "asc" ? ArrowUp : ArrowDown;
   const showBook = activeBook === ALL_BOOKS && books.length > 1;
   const current = books.find((b) => b.id === activeBook);
   const cols = showBook ? 6 : 5;
   // In "All ledgers", rows are grouped by ledger with a subtotal under each group.
-  const groups = showBook ? groupByBook(rows, books) : [{ book: current ?? books[0], rows, total }];
+  const groups = showBook ? groupByBook(rows, books) : [{ book: current ?? books[0], rows }];
+  // Mixed lists total as credit − debit (net); a single kind just adds up.
+  const totalOf = (list: KindedEntry[]) => (mixed ? flowTotals(list).net : list.reduce((a, r) => a + r.amount, 0));
+  const money = (paise: number) => (mixed && paise > 0 ? `+${formatINR(paise)}` : signedINR(paise));
+  const flow = flowTotals(rows);
+  const total = totalOf(rows);
 
   const header = (key: SortKey, label: string, right = false) => (
     <th scope="col" aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={cn("p-0 font-medium", right && "text-right")}>
@@ -310,50 +362,52 @@ export function EditableTable({
           <tr>
             {header("date", "Date")}
             {showBook && <th scope="col" className="px-3 font-medium">Ledger</th>}
-            <th scope="col" className="px-3 font-medium">{kind === "credit" ? "Source" : "Category"}</th>
+            <th scope="col" className="px-3 font-medium">{mode === "credit" ? "Source" : mixed ? "Category or source" : "Category"}</th>
             <th scope="col" className="px-3 font-medium">Note</th>
             {header("amount", "Amount", true)}
             <th scope="col"><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody className="stagger max-sm:block">
-          <QuickAddRow books={books} defaultBookId={current?.id ?? books[0].id} showBook={showBook} kind={kind} categories={categories} />
+          <QuickAddRow books={books} defaultBookId={current?.id ?? books[0].id} showBook={showBook} mode={mode} categories={categories} />
           {groups.map((g) => (
             <Fragment key={g.book.id}>
               {g.rows.map((r) => {
                 const i = index++;
+                const k = r.kind;
                 return (
-                  <tr key={r.id} className={cn("animate-enter-soft group border-b", mobileRow)}>
+                  <tr key={`${k}:${r.id}`} className={cn("animate-enter-soft group border-b", mobileRow)}>
                     <td className={cn("p-0", at.date)}>
-                      <DateCell value={r.date} row={i} onCommit={(date) => void updateEntry(kind, r.id, { date })} />
+                      <DateCell value={r.date} row={i} onCommit={(date) => void updateEntry(k, r.id, { date })} />
                     </td>
                     {showBook && (
                       <td className="p-0 max-sm:hidden">
-                        <BookSelect books={books} value={r.bookId} row={i} label="Ledger" onChange={(bookId) => void updateEntry(kind, r.id, { bookId })} />
+                        <BookSelect books={books} value={r.bookId} row={i} label="Ledger" onChange={(bookId) => void updateEntry(k, r.id, { bookId })} />
                       </td>
                     )}
                     <td className={cn("p-0", at.category)}>
-                      <CategoryCell value={r.category} row={i} list={categories} label={kind === "credit" ? "Source" : "Category"} onCommit={(category) => void updateEntry(kind, r.id, { category })} />
+                      <CategoryCell value={r.category} row={i} list={categories[k]} label={k === "credit" ? "Source" : "Category"} onCommit={(category) => void updateEntry(k, r.id, { category })} />
                     </td>
                     <td className={cn("p-0", at.note)}>
-                      <TextCell value={r.note} row={i} col="note" label="Note" onCommit={(note) => void updateEntry(kind, r.id, { note: note.trim() })} />
+                      <TextCell value={r.note} row={i} col="note" label="Note" onCommit={(note) => void updateEntry(k, r.id, { note: note.trim() })} />
                     </td>
-                    <td className={cn("p-0", at.amount)}>
+                    <td className={cn("relative p-0", at.amount, mixed && "[&_input]:pl-10", k === "credit" && "[&_input]:text-success")}>
+                      {mixed && <KindTag kind={k} />}
                       <TextCell
                         value={paiseToRupeesString(r.amount)}
                         row={i}
                         col="amount"
-                        label="Amount in rupees"
+                        label={k === "credit" ? "Credit amount in rupees" : "Debit amount in rupees"}
                         align="right"
                         parse={(v) => (parseRupees(v) ?? 0) > 0}
-                        onCommit={(v) => void updateEntry(kind, r.id, { amount: parseRupees(v)! })}
+                        onCommit={(v) => void updateEntry(k, r.id, { amount: parseRupees(v)! })}
                       />
                     </td>
                     <td className={cn("p-0 text-center", at.action)}>
                       <button
                         type="button"
                         aria-label={`Delete ${r.note || r.category} on ${r.date}`}
-                        onClick={() => void deleteWithUndo(r, kind)}
+                        onClick={() => void deleteWithUndo(r, k)}
                         className="grid size-11 sm:size-9 place-items-center rounded-md text-muted-foreground opacity-60 hover:bg-muted hover:text-destructive group-hover:opacity-100 focus:opacity-100"
                       >
                         <Trash2 className="size-4" />
@@ -367,13 +421,11 @@ export function EditableTable({
                   <td className="px-3 py-2.5" colSpan={cols - 2}>
                     <span className="flex items-center gap-2 font-medium">
                       <BookSwatch color={g.book.color} />
-                      {g.book.name} subtotal
-                      <span className="font-normal text-muted-foreground">
-                        {countLabel(g.rows.length, kind)}
-                      </span>
+                      {g.book.name} {mixed ? "net" : "subtotal"}
+                      <span className="font-normal text-muted-foreground">{countLabel(g.rows.length, mode)}</span>
                     </span>
                   </td>
-                  <td className="num px-3 py-2.5 text-right font-semibold">{formatINR(g.total)}</td>
+                  <td className="num px-3 py-2.5 text-right font-semibold">{money(totalOf(g.rows))}</td>
                   <td className="max-sm:hidden" />
                 </tr>
               )}
@@ -381,14 +433,17 @@ export function EditableTable({
           ))}
         </tbody>
         <tfoot className="max-sm:block">
-          <tr className="border-t bg-muted/40 font-medium max-sm:flex max-sm:justify-between">
+          <tr className="border-t bg-muted/40 font-medium max-sm:flex max-sm:flex-wrap max-sm:justify-between">
             <td className="px-3 py-3" colSpan={cols - 2}>
-              {showBook ? "Total, all ledgers" : current ? `${current.name} total` : "Total"}
-              <span className="ml-2 font-normal text-muted-foreground">
-                {countLabel(rows.length, kind)}
-              </span>
+              {showBook ? (mixed ? "Net, all ledgers" : "Total, all ledgers") : current ? `${current.name} ${mixed ? "net" : "total"}` : mixed ? "Net" : "Total"}
+              <span className="ml-2 font-normal text-muted-foreground">{countLabel(rows.length, mode)}</span>
+              {mixed && (
+                <span className="num mt-0.5 block text-xs font-normal text-muted-foreground">
+                  Cr <span className="text-success">+{formatINR(flow.credit)}</span>, Dr −{formatINR(flow.debit)}
+                </span>
+              )}
             </td>
-            <td className="num px-3 py-3 text-right font-semibold">{formatINR(total)}</td>
+            <td className={cn("num px-3 py-3 text-right font-semibold", mixed && total < 0 && "text-destructive")}>{money(total)}</td>
             <td className="max-sm:hidden" />
           </tr>
         </tfoot>

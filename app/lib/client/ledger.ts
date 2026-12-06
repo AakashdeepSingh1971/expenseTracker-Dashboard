@@ -5,7 +5,7 @@ import { idbGet, idbSet, requestPersistentStorage } from "./idb";
 import { MAX_CATEGORIES, cleanCategoryName, defaultCategories, nextCategoryColor, sameName, type CategoryDef, type EntryKind } from "@/lib/categories";
 import { MAX_BOOKS, cleanBookName, defaultBook, deleteCategory as deleteCategoryIn, migrateLedger, nextBookColor, renameCategory as renameCategoryIn, type Book, type LedgerData, type PersonalExpense } from "@/lib/books";
 
-export type { Book, Entry, LedgerData, MonthBalance, PersonalExpense } from "@/lib/books";
+export type { Book, Entry, KindedEntry, LedgerData, MonthBalance, PersonalExpense } from "@/lib/books";
 export type { CategoryDef, EntryKind } from "@/lib/categories";
 
 // Personal ledger store: lives only on this device (IndexedDB). It holds every ledger ("book")
@@ -210,4 +210,15 @@ export function byCategory(expenses: PersonalExpense[]) {
 
 export function sortByDateDesc(expenses: PersonalExpense[]) {
   return [...expenses].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+}
+
+/** Moves an entry between debits and credits (e.g. it was logged as an expense by mistake), applying `patch`. */
+export async function changeEntryKind(from: EntryKind, id: string, patch: ExpenseInput) {
+  const to: EntryKind = from === "debit" ? "credit" : "debit";
+  await commit((s) => {
+    const entry = s[listKey(from)].find((e) => e.id === id);
+    if (!entry) return s;
+    const moved = { ...entry, ...patch, updatedAt: Date.now() };
+    return { ...s, [listKey(from)]: s[listKey(from)].filter((e) => e.id !== id), [listKey(to)]: [moved, ...s[listKey(to)].filter((e) => e.id !== id)] };
+  });
 }

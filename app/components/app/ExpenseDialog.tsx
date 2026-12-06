@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { paiseToRupeesString, parseRupees, todayISO } from "@/lib/money";
-import { addEntry, updateEntry, useLedger, type EntryKind, type PersonalExpense } from "@/lib/client/ledger";
+import { addEntry, changeEntryKind, updateEntry, useLedger, type EntryKind, type PersonalExpense } from "@/lib/client/ledger";
 import { BookSwatch } from "./BookTabs";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -22,9 +22,11 @@ interface Props {
   kind?: EntryKind;
 }
 
-export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId, kind = "debit" }: Props) {
+export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId, kind: initialKind = "debit" }: Props) {
   const ids = useId();
   const { books, categories: allCategories } = useLedger();
+  // The Dr/Cr toggle in the form can switch this; when editing, switching moves the entry to the other list.
+  const [kind, setKind] = useState<EntryKind>(initialKind);
   const categories = allCategories[kind];
   const credit = kind === "credit";
   const noun = credit ? "income" : "expense";
@@ -38,15 +40,24 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId, kind
 
   useEffect(() => {
     if (!open) return;
+    setKind(initialKind);
     setAmount(editing ? paiseToRupeesString(editing.amount) : "");
-    setCategory(editing?.category ?? categories[0]?.name ?? "Other");
+    setCategory(editing?.category ?? allCategories[initialKind][0]?.name ?? "Other");
     setDate(editing?.date ?? todayISO());
     setNote(editing?.note ?? "");
     setBookId(editing?.bookId ?? (books.some((b) => b.id === defaultBookId) ? defaultBookId! : books[0].id));
     setError(null);
     // Reset only when the dialog opens; ledger edits while it's open shouldn't wipe the form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editing, kind]);
+  }, [open, editing, initialKind]);
+
+  // Keep the picked category if the other list has one with the same name (e.g. "Other"), else take its first.
+  function switchKind(next: EntryKind) {
+    if (next === kind) return;
+    setKind(next);
+    const list = allCategories[next];
+    if (!list.some((c) => c.name === category)) setCategory(list[0]?.name ?? "Other");
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -57,7 +68,10 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId, kind
     try {
       const book = books.some((b) => b.id === bookId) ? bookId : books[0].id;
       const input = { bookId: book, amount: paise, category, date, note: note.trim().slice(0, 200) };
-      if (editing) {
+      if (editing && kind !== initialKind) {
+        await changeEntryKind(initialKind, editing.id, input);
+        toast.success(credit ? "Moved to income (Cr)" : "Moved to expenses (Dr)");
+      } else if (editing) {
         await updateEntry(kind, editing.id, input);
         toast.success(credit ? "Income updated" : "Expense updated");
       } else {
@@ -77,9 +91,31 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId, kind
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{editing ? `Edit ${noun}` : `Add ${noun}`}</DialogTitle>
-          <DialogDescription>{credit ? "Money in (credit, Cr). " : "Money out (debit, Dr). "}Saved on this device only.</DialogDescription>
+          <DialogDescription>Saved on this device only.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-5" noValidate>
+          <div className="grid grid-cols-2 rounded-lg border bg-muted/60 p-0.5" role="radiogroup" aria-label="Money out or money in">
+            {([
+              { v: "debit", label: "Debit (Dr)", hint: "Money out" },
+              { v: "credit", label: "Credit (Cr)", hint: "Money in" },
+            ] as const).map((o) => (
+              <button
+                key={o.v}
+                type="button"
+                role="radio"
+                aria-checked={kind === o.v}
+                onClick={() => switchKind(o.v)}
+                className={cn(
+                  "transition-ui flex h-11 flex-col items-center justify-center rounded-md text-sm leading-tight text-muted-foreground",
+                  kind === o.v && "bg-card font-medium text-foreground shadow-sm",
+                  kind === o.v && o.v === "credit" && "text-success",
+                )}
+              >
+                {o.label}
+                <span className="text-[11px] font-normal text-muted-foreground">{o.hint}</span>
+              </button>
+            ))}
+          </div>
           <div className="space-y-2">
             <Label htmlFor={`${ids}-amount`}>Amount</Label>
             <div className="relative">
@@ -101,15 +137,8 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId, kind
             </div>
           </div>
 
-          <fieldset className="relative space-y-2">
+          <fieldset className="space-y-2">
             <legend className="text-sm font-medium">{credit ? "Source" : "Category"}</legend>
-            <Link
-              href="/settings#categories"
-              onClick={() => onOpenChange(false)}
-              className="absolute -top-0.5 right-0 !mt-0 text-xs text-primary underline-offset-4 hover:underline"
-            >
-              Edit list
-            </Link>
             <div className="flex flex-wrap gap-1.5">
               {categories.map(({ name: c, color }) => (
                 <button
@@ -126,6 +155,13 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId, kind
                   {c}
                 </button>
               ))}
+              <Link
+                href="/settings#categories"
+                onClick={() => onOpenChange(false)}
+                className="transition-ui inline-flex min-h-9 items-center rounded-full border border-dashed px-3 text-sm text-muted-foreground hover:border-solid hover:text-foreground"
+              >
+                Edit list
+              </Link>
             </div>
           </fieldset>
 

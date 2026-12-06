@@ -2,7 +2,7 @@
 // account books such as Home and Shop. Pure functions only, so they can be unit-tested and
 // used by both the store and the export code.
 
-import { CATEGORY_NAME_MAX, FALLBACK_CATEGORY, cleanCategoryName, defaultCategories, nextCategoryColor, sameName, type CategoryDef, type CategoryLists } from "./categories.ts";
+import { CATEGORY_NAME_MAX, FALLBACK_CATEGORY, cleanCategoryName, defaultCategories, nextCategoryColor, sameName, type CategoryDef, type CategoryLists, type EntryKind } from "./categories.ts";
 
 export interface Book {
   id: string;
@@ -231,4 +231,25 @@ export function deleteCategory(s: CategoryState, kind: Kind, name: string, moveT
     categories: { ...s.categories, [kind]: list.filter((c) => c.name !== name) },
     [key]: s[key].map((e) => (e.category === name ? { ...e, category: moveTo, updatedAt: now } : e)),
   };
+}
+
+// ---------- mixed debit + credit lists ----------
+
+/** An entry tagged with the list it came from, for views that show debits and credits together. */
+export type KindedEntry = PersonalExpense & { kind: EntryKind };
+
+export const tagKind = (list: PersonalExpense[], kind: EntryKind): KindedEntry[] => list.map((e) => ({ ...e, kind }));
+
+/** Credits count up, debits count down. */
+export const signedAmount = (e: Pick<KindedEntry, "kind" | "amount">) => (e.kind === "credit" ? e.amount : -e.amount);
+
+/** Money in, money out and the difference for a mixed list. */
+export function flowTotals(rows: Pick<KindedEntry, "kind" | "amount">[]) {
+  let credit = 0;
+  let debit = 0;
+  for (const r of rows) {
+    if (r.kind === "credit") credit += r.amount;
+    else debit += r.amount;
+  }
+  return { credit, debit, net: credit - debit };
 }
