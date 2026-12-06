@@ -141,11 +141,11 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId }: Pr
           )}
 
           <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor={`${ids}-date`}>Date</Label>
               <Input id={`${ids}-date`} type="date" value={date} max="2100-12-31" onChange={(e) => setDate(e.target.value)} />
             </div>
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor={`${ids}-note`}>Note</Label>
               <Input
                 id={`${ids}-note`}

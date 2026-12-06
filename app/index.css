@@ -266,3 +266,18 @@
     display: none;
   }
 }
+
+/* iOS Safari gives date fields a built-in minimum width and ignores width: 100%, so they spill
+   past the screen edge. Dropping the native appearance makes them size like any other field;
+   tapping still opens the iOS date picker. */
+input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+}
+
+input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.5em; /* iOS collapses an empty date field's height without this */
+}
