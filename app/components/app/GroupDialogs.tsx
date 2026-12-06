@@ -83,11 +83,11 @@ export function GroupExpenseDialog({
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" noValidate>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor={`${id}-a`}>Amount (₹)</Label>
               <Input id={`${id}-a`} inputMode="decimal" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} className="num text-lg font-semibold" />
             </div>
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label htmlFor={`${id}-d`}>Date</Label>
               <Input id={`${id}-d`} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
