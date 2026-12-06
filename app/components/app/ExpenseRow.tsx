@@ -78,8 +78,9 @@ export function ExpenseRow({
   );
 }
 
-/** "1 expense", "4 expenses", "2 credits". */
-export function countLabel(n: number, kind: EntryKind = "debit") {
+/** "1 expense", "4 expenses", "2 credits", or "3 entries" when both are mixed. */
+export function countLabel(n: number, kind: EntryKind | "all" = "debit") {
+  if (kind === "all") return `${n} ${n === 1 ? "entry" : "entries"}`;
   const word = kind === "credit" ? "credit" : "expense";
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }

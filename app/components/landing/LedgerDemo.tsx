@@ -6,10 +6,10 @@ import { cn } from "@/lib/utils";
 // The hero's one interactive moment: flip between what your phone shows and what our
 // server actually stores. The scrambled strings are illustrative AES-GCM-style ciphertext.
 const ROWS = [
-  { note: "Swiggy, biryani", tag: "Food", amount: "₹450", cipher: "q8Zk1v…Tn0=", camount: "x7Rb…" },
-  { note: "Metro card top-up", tag: "Transport", amount: "₹500", cipher: "Hc3uW9…pLa=", camount: "0dQe…" },
-  { note: "Rent, December", tag: "Rent", amount: "₹12,000", cipher: "mV2sYb…8kE=", camount: "J4tz…" },
-  { note: "Goa villa (your share)", tag: "Group", amount: "₹6,250", cipher: "Rk9fA1…cWq=", camount: "uP6m…" },
+  { note: "December salary", tag: "Salary", kind: "Cr", amount: "+₹10,000", cipher: "q8Zk1v…Tn0=", camount: "x7Rb…" },
+  { note: "From Mom", tag: "Family", kind: "Cr", amount: "+₹2,000", cipher: "Hc3uW9…pLa=", camount: "0dQe…" },
+  { note: "Swiggy, biryani", tag: "Food", kind: "Dr", amount: "₹450", cipher: "mV2sYb…8kE=", camount: "J4tz…" },
+  { note: "Room rent", tag: "Rent", kind: "Dr", amount: "₹3,000", cipher: "Rk9fA1…cWq=", camount: "uP6m…" },
 ];
 
 export function LedgerDemo() {
@@ -44,22 +44,22 @@ export function LedgerDemo() {
 
       <div className={cn("overflow-hidden rounded-2xl border bg-card shadow-[0_24px_60px_-30px_hsl(var(--primary)/0.45)] transition-colors", server && "bg-muted/40")}>
         <div className="flex items-baseline justify-between border-b px-5 py-4">
-          <span className="text-sm font-medium">December</span>
+          <span className="text-sm font-medium">Left in December</span>
           <span className={cn("text-2xl font-semibold tracking-tight transition-opacity", server && "font-normal tracking-normal text-muted-foreground")}>
-            {server ? "9fK2…Lw=" : "₹19,200"}
+            {server ? "9fK2…Lw=" : "₹8,550"}
           </span>
         </div>
         <ul className="divide-y">
           {ROWS.map((r) => (
             <li key={r.note} className="flex items-center gap-3 px-5 py-3.5">
-              <span className={cn("size-2 shrink-0 rounded-full bg-primary transition-opacity", server && "opacity-20")} aria-hidden />
+              <span className={cn("size-2 shrink-0 rounded-full transition-opacity", r.kind === "Cr" ? "bg-success" : "bg-primary", server && "opacity-20")} aria-hidden />
               <span className="min-w-0 flex-1">
                 <span className={cn("block truncate text-sm", server ? "num text-muted-foreground" : "font-medium")}>
                   {server ? r.cipher : r.note}
                 </span>
-                <span className="block text-xs text-muted-foreground">{server ? "encrypted" : r.tag}</span>
+                <span className="block text-xs text-muted-foreground">{server ? "encrypted" : `${r.tag}, ${r.kind === "Cr" ? "credit (Cr)" : "debit (Dr)"}`}</span>
               </span>
-              <span className={cn("num text-sm", server ? "text-muted-foreground" : "font-semibold")}>
+              <span className={cn("num text-sm", server ? "text-muted-foreground" : "font-semibold", !server && r.kind === "Cr" && "text-success")}>
                 {server ? r.camount : r.amount}
               </span>
             </li>
@@ -67,7 +67,7 @@ export function LedgerDemo() {
         </ul>
       </div>
       <p className="mt-3 text-xs text-muted-foreground">
-        Personal expenses never leave your phone unless you turn on backup, and then only in scrambled form.
+        Your income and expenses never leave your phone unless you turn on backup, and then only in scrambled form.
       </p>
     </div>
   );

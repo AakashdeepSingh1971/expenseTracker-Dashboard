@@ -1,11 +1,13 @@
 import Link from "next/link";
 import {
+  ArrowLeftRight,
+  BookOpen,
   CloudOff,
   Download,
   KeyRound,
   LifeBuoy,
-  MoonStar,
   Smartphone,
+  Tags,
   Table2,
   Target,
   Users,
@@ -19,9 +21,24 @@ import { ReturningUserRedirect } from "@/components/landing/ReturningUserRedirec
 
 const FEATURES: { Icon: LucideIcon; title: string; body: string }[] = [
   {
+    Icon: ArrowLeftRight,
+    title: "Credit and debit, carried forward",
+    body: "Log salary and money from family as credit (Cr), spending as debit (Dr). See what's left, and it carries into next month.",
+  },
+  {
+    Icon: BookOpen,
+    title: "Separate ledgers",
+    body: "Keep Home and Shop apart. Each ledger has its own subtotal, and the grand total adds them up.",
+  },
+  {
+    Icon: Tags,
+    title: "Your own categories",
+    body: "Add, rename or recolour spending categories and income sources. Renaming updates every entry.",
+  },
+  {
     Icon: Smartphone,
     title: "No account needed to start",
-    body: "Personal expenses are saved on your device. Open the app and log your first one in seconds.",
+    body: "Everything you log is saved on your device. Open the app and add your first entry in seconds.",
   },
   {
     Icon: Table2,
@@ -35,7 +52,7 @@ const FEATURES: { Icon: LucideIcon; title: string; body: string }[] = [
   },
   {
     Icon: Target,
-    title: "A budget that tells you what's left",
+    title: "A monthly budget",
     body: "Set a monthly limit and see the remaining amount, your daily average and the change from last month.",
   },
   {
@@ -58,17 +75,12 @@ const FEATURES: { Icon: LucideIcon; title: string; body: string }[] = [
     title: "Installs and works offline",
     body: "Add it to your home screen. Your personal ledger works with no signal at all.",
   },
-  {
-    Icon: MoonStar,
-    title: "Light and dark",
-    body: "Follows your device, or pick one in Settings.",
-  },
 ];
 
 const STEPS = [
   {
-    title: "Log what you spend",
-    body: "Add an expense from the Overview or type rows into the Expenses table. It's saved on this device straight away, even offline.",
+    title: "Log money in and out",
+    body: "Add your salary or money from family as credit, and spending as debit. It's saved on this device straight away, even offline.",
   },
   {
     title: "Turn on encrypted backup",
@@ -115,8 +127,8 @@ export default function HomePage() {
               Every rupee tracked. Nobody else reads it.
             </h1>
             <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted-foreground">
-              Ledgerly keeps your personal expenses on your phone and encrypts group splits before they leave it. Track your month, edit
-              like a spreadsheet, and settle up with friends.
+              Ledgerly keeps your income and expenses on your phone and encrypts group splits before they leave it. See what came in, what went
+              out and what&apos;s left, edit like a spreadsheet, and settle up with friends.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Button asChild size="lg">
@@ -183,7 +195,7 @@ export default function HomePage() {
                 <ul className="mt-4 space-y-3 text-sm text-muted-foreground">
                   <li>Any amount, note, category or date you enter</li>
                   <li>Group names, splits or balances</li>
-                  <li>Your personal expenses, which stay on your device unless you back them up encrypted</li>
+                  <li>Your personal income and expenses, which stay on your device unless you back them up encrypted</li>
                   <li>Your passphrase or recovery key, which never leave your device</li>
                 </ul>
               </div>
@@ -197,7 +209,7 @@ export default function HomePage() {
 
         <section className="border-t">
           <div className="mx-auto flex max-w-6xl flex-col items-start gap-6 px-5 py-20 sm:px-8 md:flex-row md:items-center md:justify-between">
-            <h2 className="max-w-md text-3xl font-semibold tracking-tight">Log your first expense in ten seconds.</h2>
+            <h2 className="max-w-md text-3xl font-semibold tracking-tight">Log your first entry in ten seconds.</h2>
             <Button asChild size="lg">
               <Link href="/expenses">Start tracking</Link>
             </Button>
