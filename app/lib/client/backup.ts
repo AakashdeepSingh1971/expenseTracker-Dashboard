@@ -16,11 +16,12 @@ export async function lastBackupTime(): Promise<Date | null> {
   return backup ? new Date(backup.updatedAt) : null;
 }
 
-/** Downloads, decrypts and replaces this device's ledger. Returns the number of expenses restored. */
+/** Downloads, decrypts and replaces this device's ledger. Returns the number of entries (expenses and income) restored. */
 export async function restoreBackup(masterKey: CryptoKey): Promise<number> {
   const { backup } = await api<{ backup: { data: Sealed } | null }>("/api/backup");
   if (!backup) throw new Error("There's no backup on this account yet");
   const data = await decryptJSON<LedgerData>(masterKey, backup.data);
   await replaceLedger(data);
-  return data.expenses.length;
+  // Older backups (version 1 and 2) have no credits.
+  return (data.expenses?.length ?? 0) + (data.credits?.length ?? 0);
 }

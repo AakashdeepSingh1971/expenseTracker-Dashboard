@@ -11,11 +11,12 @@ import { MonthSwitcher } from "@/components/app/MonthSwitcher";
 import { useCountUp } from "@/lib/client/useCountUp";
 import { ExpenseDialog } from "@/components/app/ExpenseDialog";
 import { ExpenseRow } from "@/components/app/ExpenseRow";
-import { CATEGORY_COLORS } from "@/lib/categories";
+import { colorOf } from "@/lib/categories";
+import { BalancePrompt, BalanceSummary } from "@/components/app/BalanceSummary";
 import { formatINR, formatMonth, shiftMonth, todayISO } from "@/lib/money";
-import { byCategory, expensesInMonth, sortByDateDesc, sum, useLedger, type PersonalExpense } from "@/lib/client/ledger";
+import { byCategory, expensesInMonth, sortByDateDesc, sum, useLedger, type EntryKind, type PersonalExpense } from "@/lib/client/ledger";
 import { cn } from "@/lib/utils";
-import { subtotalsByBook } from "@/lib/books";
+import { monthBalance, subtotalsByBook } from "@/lib/books";
 import { ALL_BOOKS, useActiveBook } from "@/lib/client/activeBook";
 import { BookTabs, BookTotals } from "@/components/app/BookTabs";
 
@@ -27,6 +28,7 @@ export default function DashboardPage() {
   const [month, setMonth] = useState(() => todayISO().slice(0, 7));
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<PersonalExpense | null>(null);
+  const [kind, setKind] = useState<EntryKind>("debit");
 
   // PWA shortcut "Add expense" opens /dashboard?add=1
   useEffect(() => {
@@ -56,14 +58,17 @@ export default function DashboardPage() {
       trend,
       allSpent: sum(allInMonth),
       byBook: subtotalsByBook(allInMonth, ledger.books),
+      balance: monthBalance(scoped, isAll ? ledger.credits : ledger.credits.filter((c) => c.bookId === activeBook), month),
     };
-  }, [ledger.expenses, ledger.books, month, isAll, activeBook]);
+  }, [ledger.expenses, ledger.credits, ledger.books, month, isAll, activeBook]);
 
-  const openAdd = () => {
+  const openAdd = (k: EntryKind = "debit") => {
+    setKind(k);
     setEditing(null);
     setDialogOpen(true);
   };
   const openEdit = (e: PersonalExpense) => {
+    setKind("debit");
     setEditing(e);
     setDialogOpen(true);
   };
@@ -84,7 +89,10 @@ export default function DashboardPage() {
         actions={
           <>
             <MonthSwitcher month={month} onChange={setMonth} />
-            <Button onClick={openAdd}>
+            <Button variant="outline" onClick={() => openAdd("credit")}>
+              <Plus /> Add income
+            </Button>
+            <Button onClick={() => openAdd()}>
               <Plus /> Add expense
             </Button>
           </>
@@ -96,20 +104,31 @@ export default function DashboardPage() {
           <Skeleton className="h-36 w-full rounded-xl" />
           <Skeleton className="h-64 w-full rounded-xl" />
         </div>
-      ) : ledger.expenses.length === 0 ? (
+      ) : ledger.expenses.length + ledger.credits.length === 0 ? (
         <section className="rounded-xl border border-dashed bg-card px-6 py-14 text-center">
-          <h2 className="text-lg font-semibold">Log your first expense</h2>
+          <h2 className="text-lg font-semibold">Start your ledger</h2>
           <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
-            Everything you add stays on this device. You don&apos;t need an account until you want backups or groups.
+            Log what you spend, and what you receive, like salary. Everything stays on this device. You don&apos;t need an account until you want backups or groups.
           </p>
-          <Button className="mt-6" onClick={openAdd}>
-            <Plus /> Add expense
-          </Button>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <Button onClick={() => openAdd()}>
+              <Plus /> Add expense
+            </Button>
+            <Button variant="outline" onClick={() => openAdd("credit")}>
+              <Plus /> Add income
+            </Button>
+          </div>
         </section>
       ) : (
         <>
         <BookTabs books={ledger.books} active={activeBook} />
         <div key={`${month}-${activeBook}`} className="animate-enter-soft space-y-6">
+          {stats.balance ? (
+            <BalanceSummary balance={stats.balance} month={month} />
+          ) : ledger.credits.length === 0 ? (
+            <BalancePrompt onAdd={() => openAdd("credit")} />
+          ) : null}
+
           {/* Spent-of-budget strip: the one number that matters, then two supporting ones. */}
           <section aria-label="This month" className="rounded-xl border bg-card p-5 sm:p-6">
             <div className="grid gap-6 sm:grid-cols-[1fr_auto_auto] sm:items-end sm:gap-10">
@@ -214,7 +233,7 @@ export default function DashboardPage() {
                       <div className="mt-1.5 h-1.5 rounded-full bg-muted">
                         <div
                           className="h-full rounded-full"
-                          style={{ width: `${(total / stats.spent) * 100}%`, background: CATEGORY_COLORS[category] }}
+                          style={{ width: `${(total / stats.spent) * 100}%`, background: colorOf(ledger.categories.debit, category) }}
                         />
                       </div>
                     </li>
@@ -245,7 +264,7 @@ export default function DashboardPage() {
         </>
       )}
 
-      <ExpenseDialog open={dialogOpen} onOpenChange={setDialogOpen} editing={editing} defaultBookId={isAll ? undefined : activeBook} />
+      <ExpenseDialog open={dialogOpen} onOpenChange={setDialogOpen} editing={editing} kind={kind} defaultBookId={isAll ? undefined : activeBook} />
     </>
   );
 }

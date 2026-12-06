@@ -2,10 +2,11 @@
 
 import { useSyncExternalStore } from "react";
 import { idbGet, idbSet, requestPersistentStorage } from "./idb";
-import type { Category } from "@/lib/categories";
-import { MAX_BOOKS, cleanBookName, defaultBook, migrateLedger, nextBookColor, type Book, type LedgerData, type PersonalExpense } from "@/lib/books";
+import { MAX_CATEGORIES, cleanCategoryName, defaultCategories, nextCategoryColor, sameName, type CategoryDef, type EntryKind } from "@/lib/categories";
+import { MAX_BOOKS, cleanBookName, defaultBook, deleteCategory as deleteCategoryIn, migrateLedger, nextBookColor, renameCategory as renameCategoryIn, type Book, type LedgerData, type PersonalExpense } from "@/lib/books";
 
-export type { Book, LedgerData, PersonalExpense } from "@/lib/books";
+export type { Book, Entry, LedgerData, MonthBalance, PersonalExpense } from "@/lib/books";
+export type { CategoryDef, EntryKind } from "@/lib/categories";
 
 // Personal ledger store: lives only on this device (IndexedDB). It holds every ledger ("book")
 // and its expenses. Optional encrypted backup copies it to the server as one ciphertext blob (see backup.ts).
@@ -17,7 +18,7 @@ interface LedgerState extends LedgerData {
 }
 
 const KEY = "ledger";
-const empty: LedgerState = { version: 2, books: [defaultBook()], expenses: [], monthlyBudget: null, updatedAt: 0, loaded: false, storageError: false };
+const empty: LedgerState = { version: 3, books: [defaultBook()], expenses: [], credits: [], categories: defaultCategories(), monthlyBudget: null, updatedAt: 0, loaded: false, storageError: false };
 
 let state: LedgerState = empty;
 const listeners = new Set<() => void>();
@@ -79,26 +80,36 @@ const newId = () => globalThis.crypto.randomUUID();
 
 export type ExpenseInput = Pick<PersonalExpense, "bookId" | "date" | "amount" | "category" | "note">;
 
-export async function addExpense(input: ExpenseInput) {
+/** Debits live in `expenses`, credits in `credits`. */
+const listKey = (kind: EntryKind) => (kind === "debit" ? "expenses" : "credits");
+
+/** The entries of one kind: debits (money spent) or credits (money received). */
+export const entriesOf = (data: Pick<LedgerData, "expenses" | "credits">, kind: EntryKind) => data[listKey(kind)];
+
+export async function addEntry(kind: EntryKind, input: ExpenseInput) {
   const now = Date.now();
-  await commit((s) => ({ ...s, expenses: [{ ...input, id: newId(), createdAt: now, updatedAt: now }, ...s.expenses] }));
-  if (state.expenses.length === 1) void requestPersistentStorage();
+  const key = listKey(kind);
+  await commit((s) => ({ ...s, [key]: [{ ...input, id: newId(), createdAt: now, updatedAt: now }, ...s[key]] }));
+  if (state.expenses.length + state.credits.length === 1) void requestPersistentStorage();
 }
 
-export async function updateExpense(id: string, patch: Partial<ExpenseInput>) {
-  await commit((s) => ({
-    ...s,
-    expenses: s.expenses.map((e) => (e.id === id ? { ...e, ...patch, updatedAt: Date.now() } : e)),
-  }));
+export async function updateEntry(kind: EntryKind, id: string, patch: Partial<ExpenseInput>) {
+  const key = listKey(kind);
+  await commit((s) => ({ ...s, [key]: s[key].map((e) => (e.id === id ? { ...e, ...patch, updatedAt: Date.now() } : e)) }));
 }
 
-export async function removeExpense(id: string) {
-  await commit((s) => ({ ...s, expenses: s.expenses.filter((e) => e.id !== id) }));
+export async function removeEntry(kind: EntryKind, id: string) {
+  const key = listKey(kind);
+  await commit((s) => ({ ...s, [key]: s[key].filter((e) => e.id !== id) }));
 }
 
-export async function restoreExpense(expense: PersonalExpense) {
-  await commit((s) => ({ ...s, expenses: [expense, ...s.expenses.filter((e) => e.id !== expense.id)] }));
+export async function restoreEntry(kind: EntryKind, entry: PersonalExpense) {
+  const key = listKey(kind);
+  await commit((s) => ({ ...s, [key]: [entry, ...s[key].filter((e) => e.id !== entry.id)] }));
 }
+
+export const addExpense = (input: ExpenseInput) => addEntry("debit", input);
+export const updateExpense = (id: string, patch: Partial<ExpenseInput>) => updateEntry("debit", id, patch);
 
 export async function setMonthlyBudget(paise: number | null) {
   await commit((s) => ({ ...s, monthlyBudget: paise }));
@@ -110,9 +121,9 @@ export async function replaceLedger(data: unknown) {
   await commit(() => next);
 }
 
-/** Deletes every expense but keeps the ledgers and the budget. */
+/** Deletes every debit and credit but keeps the ledgers, categories and the budget. */
 export async function clearExpenses() {
-  await commit((s) => ({ ...s, expenses: [] }));
+  await commit((s) => ({ ...s, expenses: [], credits: [] }));
 }
 
 // ---------- ledgers ----------
@@ -137,18 +148,48 @@ export async function updateBook(id: string, patch: Partial<Pick<Book, "name" | 
   await commit((s) => ({ ...s, books: s.books.map((b) => (b.id === id ? { ...b, ...patch, ...(name ? { name } : {}) } : b)) }));
 }
 
-/** Deletes a ledger. Its expenses move to `moveTo`, or are deleted when `moveTo` is null. The last ledger can't be deleted. */
+/** Deletes a ledger. Its entries (debits and credits) move to `moveTo`, or are deleted when `moveTo` is null. The last ledger can't be deleted. */
 export async function deleteBook(id: string, moveTo: string | null) {
   await load();
   if (state.books.length <= 1) throw new Error("You need at least one ledger");
-  if (moveTo === id || (moveTo && !state.books.some((b) => b.id === moveTo))) throw new Error("Pick another ledger to move the expenses to");
-  await commit((s) => ({
-    ...s,
-    books: s.books.filter((b) => b.id !== id),
-    expenses: moveTo
-      ? s.expenses.map((e) => (e.bookId === id ? { ...e, bookId: moveTo, updatedAt: Date.now() } : e))
-      : s.expenses.filter((e) => e.bookId !== id),
-  }));
+  if (moveTo === id || (moveTo && !state.books.some((b) => b.id === moveTo))) throw new Error("Pick another ledger to move the entries to");
+  const now = Date.now();
+  const move = (list: PersonalExpense[]) =>
+    moveTo ? list.map((e) => (e.bookId === id ? { ...e, bookId: moveTo, updatedAt: now } : e)) : list.filter((e) => e.bookId !== id);
+  await commit((s) => ({ ...s, books: s.books.filter((b) => b.id !== id), expenses: move(s.expenses), credits: move(s.credits) }));
+}
+
+// ---------- categories (debit) and income sources (credit) ----------
+
+export async function addCategory(kind: EntryKind, name: string) {
+  const clean = cleanCategoryName(name);
+  await load();
+  const list = state.categories[kind];
+  if (list.length >= MAX_CATEGORIES) throw new Error(`You can have up to ${MAX_CATEGORIES}`);
+  if (list.some((c) => sameName(c.name, clean))) throw new Error(`There's already one called ${clean}`);
+  await commit((s) => ({ ...s, categories: { ...s.categories, [kind]: [...s.categories[kind], { name: clean, color: nextCategoryColor(s.categories[kind]) }] } }));
+  return clean;
+}
+
+/** Renames (every entry using it follows) and/or recolours a category. */
+export async function updateCategory(kind: EntryKind, name: string, patch: Partial<CategoryDef>) {
+  const apply = (s: LedgerState) => {
+    const next = patch.name === undefined ? s : { ...s, ...renameCategoryIn(s, kind, name, patch.name) };
+    const finalName = patch.name === undefined ? name : cleanCategoryName(patch.name);
+    const { color } = patch;
+    if (!color) return next;
+    return { ...next, categories: { ...next.categories, [kind]: next.categories[kind].map((c) => (c.name === finalName ? { ...c, color } : c)) } };
+  };
+  await load();
+  apply(state); // throws a readable message (empty or duplicate name) before anything is written
+  await commit(apply);
+}
+
+/** Deletes a category; its entries move to `moveTo`. */
+export async function deleteCategory(kind: EntryKind, name: string, moveTo: string) {
+  await load();
+  deleteCategoryIn(state, kind, name, moveTo); // throws with a readable message if not allowed
+  await commit((s) => ({ ...s, ...deleteCategoryIn(s, kind, name, moveTo) }));
 }
 
 // ---------- derived numbers (all computed on the device) ----------
@@ -162,7 +203,7 @@ export function sum(expenses: PersonalExpense[]) {
 }
 
 export function byCategory(expenses: PersonalExpense[]) {
-  const totals = new Map<Category, number>();
+  const totals = new Map<string, number>();
   for (const e of expenses) totals.set(e.category, (totals.get(e.category) ?? 0) + e.amount);
   return [...totals.entries()].map(([category, total]) => ({ category, total })).sort((a, b) => b.total - a.total);
 }

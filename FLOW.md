@@ -10,11 +10,11 @@ The server never sees an amount, note, category, date or group name.
 
 | Route | What it does | Key files |
 |---|---|---|
-| `/` | Home page: features, how it works, privacy, and the "your phone vs our server" demo. If this device already has expenses, it redirects to `/expenses`; `/?home` (the in-app logo) skips the redirect | `app/page.tsx`, `app/components/landing/LedgerDemo.tsx`, `app/components/landing/ReturningUserRedirect.tsx` |
-| `/dashboard` | Month overview for the selected ledger (or all): spent vs budget, "By ledger" subtotals, 6-month chart, categories, recent | `app/(app)/dashboard/page.tsx` |
-| `/expenses` | Ledger tabs, then a spreadsheet-style editable table (list view by default on phones; below 640px each table row stacks into two lines). In "All ledgers" rows are grouped by ledger with a subtotal under each and a grand total. Filters, CSV/XLSX export | `app/(app)/expenses/page.tsx`, `app/components/app/EditableTable.tsx` |
+| `/` | Home page: features, how it works, privacy, and the "your phone vs our server" demo. If this device already has expenses or income, it redirects to `/expenses`; `/?home` (the in-app logo) skips the redirect | `app/page.tsx`, `app/components/landing/LedgerDemo.tsx`, `app/components/landing/ReturningUserRedirect.tsx` |
+| `/dashboard` | Month overview for the selected ledger (or all): balance card (brought forward + Cr − Dr = carried forward, or an "Add income" prompt), spent vs budget, "By ledger" subtotals, 6-month chart, categories, recent | `app/(app)/dashboard/page.tsx` |
+| `/expenses` | Ledger tabs, the month's balance card, a Debit (Dr) / Credit (Cr) switch (the page title becomes "Income" for credits), then a spreadsheet-style editable table (list view by default on phones; below 640px each table row stacks into two lines). In "All ledgers" rows are grouped by ledger with a subtotal under each and a grand total. Filters, CSV/XLSX export of the shown kind (with a Balance sheet for a month) | `app/(app)/expenses/page.tsx`, `app/components/app/EditableTable.tsx`, `app/components/app/BalanceSummary.tsx` |
 | `/groups`, `/groups/[id]` | Encrypted groups: add/split expenses, balances, settle up, members | `app/(app)/groups/**`, `app/components/app/GroupDialogs.tsx` |
-| `/settings` | Colour scheme, theme, ledgers (add/rename/recolour/delete), budget, account, encryption (setup/unlock/recover/reset), backup, export, delete | `app/(app)/settings/page.tsx`, `app/components/app/EncryptionPanels.tsx` |
+| `/settings` | Colour scheme, theme, ledgers (add/rename/recolour/delete), categories and income sources (`CategoryManager.tsx`), budget, account, encryption (setup/unlock/recover/reset), backup, full export (CSV with a Dr/Cr column; Excel with an Income sheet), delete | `app/(app)/settings/page.tsx`, `app/components/app/EncryptionPanels.tsx` |
 | `/login` | Sign in / create account (only needed for backup and groups) | `app/login/page.tsx` |
 | `/offline` | Fallback page served by the service worker | `app/offline/page.tsx`, `public/sw.js` |
 
@@ -35,7 +35,9 @@ flowchart LR
 
 ### Personal ledger
 `app/lib/client/ledger.ts` is a small external store (`useSyncExternalStore`) backed by one IndexedDB key.
-- The data (version 2, types in `app/lib/books.ts`) holds a list of **ledgers** ("books" in code) and expenses that each carry a `bookId`. `migrateLedger()` upgrades older data on load and on backup restore.
+- The data (version 3, types in `app/lib/books.ts`) holds a list of **ledgers** ("books" in code), **debits** (`expenses`, money spent) and **credits** (`credits`, money received), each entry carrying a `bookId`, plus the person's own **categories** (`categories.debit`) and **income sources** (`categories.credit`). Entries store the category name; renames and deletes cascade (`renameCategory()` / `deleteCategory()`). `migrateLedger()` upgrades older data on load and on backup restore.
+- Store functions take a kind: `addEntry("debit" | "credit", …)`, `updateEntry`, `removeEntry`, `restoreEntry`; `entriesOf(data, kind)` picks the list.
+- **Carry-forward:** `monthBalance(debits, credits, month)` returns brought forward, Cr, Dr and carried forward. Tracking starts in the month of the first credit; earlier spending is ignored. Spending totals, budget and charts read debits only.
 - The selected ledger tab (`all` or an id) lives in `app/lib/client/activeBook.ts`, in localStorage, and is shared by Overview and Expenses.
 - Subtotals come from `subtotalsByBook()` / `groupByBook()`. Excel export (`export.ts`) writes an "All ledgers" sheet with SUM subtotals and a grand total, plus one sheet per ledger.
 - All totals are computed on the device.

@@ -71,17 +71,17 @@ function DeleteBookDialog({ book, count, books, onClose }: { book: Book | null; 
         <AlertDialogHeader>
           <AlertDialogTitle>Delete the {book?.name} ledger?</AlertDialogTitle>
           <AlertDialogDescription>
-            {count === 0 ? "It has no expenses." : `It has ${count} ${count === 1 ? "expense" : "expenses"}. Choose what happens to ${count === 1 ? "it" : "them"}.`}
+            {count === 0 ? "It has no entries." : `It has ${count} ${count === 1 ? "entry" : "entries"} (expenses and income). Choose what happens to ${count === 1 ? "it" : "them"}.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {count > 0 && (
           <fieldset className="space-y-2 text-sm">
-            <legend className="sr-only">What to do with its expenses</legend>
+            <legend className="sr-only">What to do with its entries</legend>
             <label className="flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2">
               <input type="radio" name="book-delete" checked={mode === "move"} onChange={() => setMode("move")} className="size-4 accent-[hsl(var(--primary))]" />
               <span className="shrink-0">Move them to</span>
               <select
-                aria-label="Ledger to move expenses to"
+                aria-label="Ledger to move entries to"
                 value={target}
                 onChange={(e) => {
                   setTarget(e.target.value);
@@ -127,7 +127,7 @@ function DeleteBookDialog({ book, count, books, onClose }: { book: Book | null; 
 
 /** Settings → Ledgers: rename, recolour, add and delete ledgers. Totals here are all-time. */
 export function BookManager() {
-  const { books, expenses } = useLedger();
+  const { books, expenses, credits } = useLedger();
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<Book | null>(null);
   const { rows, total } = subtotalsByBook(expenses, books);
@@ -189,7 +189,7 @@ export function BookManager() {
       <NewBookDialog open={creating} onOpenChange={setCreating} />
       <DeleteBookDialog
         book={deleting}
-        count={deleting ? expenses.filter((e) => e.bookId === deleting.id).length : 0}
+        count={deleting ? [...expenses, ...credits].filter((e) => e.bookId === deleting.id).length : 0}
         books={books}
         onClose={() => setDeleting(null)}
       />
