@@ -1,13 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CATEGORIES, CATEGORY_COLORS, type Category } from "@/lib/categories";
 import { paiseToRupeesString, parseRupees, todayISO } from "@/lib/money";
-import { addExpense, updateExpense, useLedger, type PersonalExpense } from "@/lib/client/ledger";
+import { addEntry, updateEntry, useLedger, type EntryKind, type PersonalExpense } from "@/lib/client/ledger";
 import { BookSwatch } from "./BookTabs";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -18,14 +18,19 @@ interface Props {
   editing?: PersonalExpense | null;
   /** Ledger for new expenses (the selected tab); falls back to the first ledger. */
   defaultBookId?: string;
+  /** "debit" for an expense (default), "credit" for money received. */
+  kind?: EntryKind;
 }
 
-export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId }: Props) {
+export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId, kind = "debit" }: Props) {
   const ids = useId();
-  const { books } = useLedger();
+  const { books, categories: allCategories } = useLedger();
+  const categories = allCategories[kind];
+  const credit = kind === "credit";
+  const noun = credit ? "income" : "expense";
   const [bookId, setBookId] = useState("");
   const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState<Category>("Food");
+  const [category, setCategory] = useState("");
   const [date, setDate] = useState(todayISO());
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -34,14 +39,14 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId }: Pr
   useEffect(() => {
     if (!open) return;
     setAmount(editing ? paiseToRupeesString(editing.amount) : "");
-    setCategory(editing?.category ?? "Food");
+    setCategory(editing?.category ?? categories[0]?.name ?? "Other");
     setDate(editing?.date ?? todayISO());
     setNote(editing?.note ?? "");
     setBookId(editing?.bookId ?? (books.some((b) => b.id === defaultBookId) ? defaultBookId! : books[0].id));
     setError(null);
     // Reset only when the dialog opens; ledger edits while it's open shouldn't wipe the form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editing]);
+  }, [open, editing, kind]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -53,11 +58,11 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId }: Pr
       const book = books.some((b) => b.id === bookId) ? bookId : books[0].id;
       const input = { bookId: book, amount: paise, category, date, note: note.trim().slice(0, 200) };
       if (editing) {
-        await updateExpense(editing.id, input);
-        toast.success("Expense updated");
+        await updateEntry(kind, editing.id, input);
+        toast.success(credit ? "Income updated" : "Expense updated");
       } else {
-        await addExpense(input);
-        toast.success("Expense added");
+        await addEntry(kind, input);
+        toast.success(credit ? "Income added" : "Expense added");
       }
       onOpenChange(false);
     } catch {
@@ -71,8 +76,8 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId }: Pr
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{editing ? "Edit expense" : "Add expense"}</DialogTitle>
-          <DialogDescription>Saved on this device only.</DialogDescription>
+          <DialogTitle>{editing ? `Edit ${noun}` : `Add ${noun}`}</DialogTitle>
+          <DialogDescription>{credit ? "Money in (credit, Cr). " : "Money out (debit, Dr). "}Saved on this device only.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-5" noValidate>
           <div className="space-y-2">
@@ -96,10 +101,17 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId }: Pr
             </div>
           </div>
 
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Category</legend>
+          <fieldset className="relative space-y-2">
+            <legend className="text-sm font-medium">{credit ? "Source" : "Category"}</legend>
+            <Link
+              href="/settings#categories"
+              onClick={() => onOpenChange(false)}
+              className="absolute -top-0.5 right-0 !mt-0 text-xs text-primary underline-offset-4 hover:underline"
+            >
+              Edit list
+            </Link>
             <div className="flex flex-wrap gap-1.5">
-              {CATEGORIES.map((c) => (
+              {categories.map(({ name: c, color }) => (
                 <button
                   key={c}
                   type="button"
@@ -110,7 +122,7 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId }: Pr
                     category === c && "border-primary bg-accent text-accent-foreground hover:bg-accent",
                   )}
                 >
-                  <span className="size-2 rounded-full" style={{ background: CATEGORY_COLORS[c] }} aria-hidden />
+                  <span className="size-2 rounded-full" style={{ background: color }} aria-hidden />
                   {c}
                 </button>
               ))}
@@ -149,7 +161,7 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId }: Pr
               <Label htmlFor={`${ids}-note`}>Note</Label>
               <Input
                 id={`${ids}-note`}
-                placeholder="Swiggy dinner, metro card…"
+                placeholder={credit ? "December salary, from Mom…" : "Swiggy dinner, metro card…"}
                 maxLength={200}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
@@ -168,7 +180,7 @@ export function ExpenseDialog({ open, onOpenChange, editing, defaultBookId }: Pr
               Cancel
             </Button>
             <Button type="submit" disabled={saving}>
-              {editing ? "Save changes" : "Add expense"}
+              {editing ? "Save changes" : `Add ${noun}`}
             </Button>
           </div>
         </form>

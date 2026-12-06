@@ -11,12 +11,12 @@ import { PageHeader } from "@/components/app/AppShell";
 import { MonthSwitcher } from "@/components/app/MonthSwitcher";
 import { EditableTable, type SortKey } from "@/components/app/EditableTable";
 import { ExpenseDialog } from "@/components/app/ExpenseDialog";
-import { ExpenseRow } from "@/components/app/ExpenseRow";
-import { CATEGORIES } from "@/lib/categories";
+import { ExpenseRow, countLabel } from "@/components/app/ExpenseRow";
+import { BalanceSummary } from "@/components/app/BalanceSummary";
 import { formatINR, todayISO } from "@/lib/money";
-import { useLedger, type PersonalExpense } from "@/lib/client/ledger";
+import { entriesOf, useLedger, type EntryKind, type PersonalExpense } from "@/lib/client/ledger";
 import { exportCSV, exportXLSX } from "@/lib/client/export";
-import { groupByBook, subtotalsByBook } from "@/lib/books";
+import { groupByBook, monthBalance, subtotalsByBook } from "@/lib/books";
 import { ALL_BOOKS, useActiveBook } from "@/lib/client/activeBook";
 import { BookSwatch, BookTabs } from "@/components/app/BookTabs";
 import { cn } from "@/lib/utils";
@@ -27,6 +27,10 @@ export default function ExpensesPage() {
   const isAll = activeBook === ALL_BOOKS;
   const multi = ledger.books.length > 1;
   const currentBook = ledger.books.find((b) => b.id === activeBook);
+  // Debit (Dr) = money spent, credit (Cr) = money received.
+  const [kind, setKindState] = useState<EntryKind>("debit");
+  const credit = kind === "credit";
+  const entries = entriesOf(ledger, kind);
   const [month, setMonth] = useState(() => todayISO().slice(0, 7));
   const [allTime, setAllTime] = useState(false);
   const [query, setQuery] = useState("");
@@ -38,11 +42,25 @@ export default function ExpensesPage() {
   const [editing, setEditing] = useState<PersonalExpense | null>(null);
   useEffect(() => {
     if (window.matchMedia("(max-width: 639px)").matches) setView("list");
+    // "Add income" links land here with ?kind=credit.
+    if (new URLSearchParams(window.location.search).get("kind") === "credit") setKindState("credit");
   }, []);
+  // Category filters don't carry across: debits and credits have different lists.
+  const setKind = (k: EntryKind) => {
+    setKindState(k);
+    setCategory("all");
+  };
+
+  // Brought forward + credit − debit for the month, in the selected ledger (or all of them).
+  const balance = useMemo(() => {
+    if (allTime) return null;
+    const inScope = (e: PersonalExpense) => isAll || e.bookId === activeBook;
+    return monthBalance(ledger.expenses.filter(inScope), ledger.credits.filter(inScope), month);
+  }, [ledger.expenses, ledger.credits, allTime, isAll, activeBook, month]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const filtered = ledger.expenses.filter(
+    const filtered = entries.filter(
       (e) =>
         (isAll || e.bookId === activeBook) &&
         (allTime || e.date.startsWith(month)) &&
@@ -55,10 +73,10 @@ export default function ExpensesPage() {
     );
     // Sort only on explicit choice: re-sorting while someone edits a cell would move the row under them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ledger.expenses.length, ledger.loaded, month, allTime, query, category, sort, activeBook]);
+  }, [entries.length, ledger.loaded, kind, month, allTime, query, category, sort, activeBook]);
 
   // Keep row order stable during edits but always show the latest values.
-  const byId = new Map(ledger.expenses.map((e) => [e.id, e]));
+  const byId = new Map(entries.map((e) => [e.id, e]));
   const liveRows = rows.map((r) => byId.get(r.id)).filter((r): r is NonNullable<typeof r> => !!r);
 
   // Subtotals use the same filters as the rows, so the strip always matches what's listed.
@@ -66,12 +84,12 @@ export default function ExpensesPage() {
   const groups = isAll && multi ? groupByBook(liveRows, ledger.books) : null;
 
   const slug = (currentBook?.name ?? "all-ledgers").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "ledger";
-  const fileBase = `ledgerly-${slug}-${allTime ? "all-time" : month}`;
-  async function doExport(kind: "csv" | "xlsx") {
+  const fileBase = `ledgerly-${slug}-${credit ? "income" : "expenses"}-${allTime ? "all-time" : month}`;
+  async function doExport(format: "csv" | "xlsx") {
     if (liveRows.length === 0) return toast.error("Nothing to export with these filters");
     try {
-      if (kind === "csv") exportCSV(liveRows, ledger.books, `${fileBase}.csv`);
-      else await exportXLSX(liveRows, ledger.books, `${fileBase}.xlsx`);
+      if (format === "csv") exportCSV(liveRows, ledger.books, `${fileBase}.csv`, kind);
+      else await exportXLSX(liveRows, ledger.books, `${fileBase}.xlsx`, { kind, balance, month });
     } catch {
       toast.error("Export failed. Try CSV instead.");
     }
@@ -80,8 +98,12 @@ export default function ExpensesPage() {
   return (
     <>
       <PageHeader
-        title="Expenses"
-        description={view === "table" ? "Edit any cell directly. Enter saves and moves down, Esc undoes the edit." : "Tap the menu on an expense to edit or delete it."}
+        title={credit ? "Income" : "Expenses"}
+        description={
+          view === "table"
+            ? "Edit any cell directly. Enter saves and moves down, Esc undoes the edit."
+            : `Tap the menu on ${credit ? "an entry" : "an expense"} to edit or delete it.`
+        }
         actions={
           <>
           <div className="inline-flex rounded-lg border bg-muted/60 p-0.5" role="radiogroup" aria-label="Layout">
@@ -114,7 +136,7 @@ export default function ExpensesPage() {
           </DropdownMenu>
           {view === "list" && (
             <Button onClick={() => { setEditing(null); setDialogOpen(true); }}>
-              <Plus /> Add expense
+              <Plus /> {credit ? "Add income" : "Add expense"}
             </Button>
           )}
           </>
@@ -123,7 +145,27 @@ export default function ExpensesPage() {
 
       <BookTabs books={ledger.books} active={activeBook} />
 
+      {balance && <BalanceSummary balance={balance} month={month} className="mb-4" />}
+
       <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-lg border bg-muted/60 p-0.5" role="radiogroup" aria-label="Money out or money in">
+          {([
+            { v: "debit", label: "Debit (Dr)", hint: "Money out" },
+            { v: "credit", label: "Credit (Cr)", hint: "Money in" },
+          ] as const).map((o) => (
+            <button
+              key={o.v}
+              type="button"
+              role="radio"
+              aria-checked={kind === o.v}
+              title={o.hint}
+              onClick={() => setKind(o.v)}
+              className={cn("transition-ui h-11 sm:h-9 rounded-md px-3 text-sm text-muted-foreground", kind === o.v && "bg-card font-medium text-foreground shadow-sm")}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
         <div className="inline-flex rounded-lg border bg-muted/60 p-0.5" role="radiogroup" aria-label="Period">
           {[
             { v: false, label: "Month" },
@@ -143,14 +185,14 @@ export default function ExpensesPage() {
         </div>
         {!allTime && <MonthSwitcher month={month} onChange={setMonth} />}
         <select
-          aria-label="Filter by category"
+          aria-label={credit ? "Filter by source" : "Filter by category"}
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          className="h-10 rounded-lg border bg-card px-3 text-sm"
+          className="h-10 max-w-full rounded-lg border bg-card px-3 text-sm"
         >
-          <option value="all">All categories</option>
-          {CATEGORIES.map((c) => (
-            <option key={c}>{c}</option>
+          <option value="all">{credit ? "All sources" : "All categories"}</option>
+          {ledger.categories[kind].map((c) => (
+            <option key={c.name}>{c.name}</option>
           ))}
         </select>
         <div className="relative min-w-40 flex-1 sm:ml-auto sm:w-60 sm:flex-none">
@@ -180,9 +222,11 @@ export default function ExpensesPage() {
       {!ledger.loaded ? (
         <Skeleton className="h-80 w-full rounded-xl" />
       ) : (
-        <div key={`${view}-${activeBook}`} className="animate-enter-soft">
+        <div key={`${view}-${activeBook}-${kind}`} className="animate-enter-soft">
           {view === "table" ? (
             <EditableTable
+              kind={kind}
+              categories={ledger.categories[kind]}
               books={ledger.books}
               activeBook={activeBook}
               rows={liveRows}
@@ -201,7 +245,7 @@ export default function ExpensesPage() {
                   )}
                   <ul className="stagger divide-y">
                     {g.rows.map((e) => (
-                      <ExpenseRow key={e.id} expense={e} onEdit={(x) => { setEditing(x); setDialogOpen(true); }} />
+                      <ExpenseRow key={e.id} expense={e} kind={kind} onEdit={(x) => { setEditing(x); setDialogOpen(true); }} />
                     ))}
                   </ul>
                   {groups && (
@@ -216,23 +260,25 @@ export default function ExpensesPage() {
                 <span>
                   {groups ? "Total, all ledgers" : currentBook ? `${currentBook.name} total` : "Total"}
                   <span className="ml-2 font-normal text-muted-foreground">
-                    {liveRows.length} {liveRows.length === 1 ? "expense" : "expenses"}
+                    {countLabel(liveRows.length, kind)}
                   </span>
                 </span>
-                <span className="num">{formatINR(summary.total)}</span>
+                <span className={cn("num", credit && "text-success")}>{formatINR(summary.total)}</span>
               </p>
             </section>
           ) : null}
           {liveRows.length === 0 && (
             <p className="mt-4 text-center text-sm text-muted-foreground">
-              {ledger.expenses.length === 0
-                ? view === "table" ? "No expenses yet. Type one in the first row and press Enter." : "No expenses yet. Add your first one."
-                : "No expenses match these filters."}
+              {entries.length > 0
+                ? `Nothing matches these filters.`
+                : credit
+                  ? view === "table" ? "No income yet. Type your salary or other money you receive in the first row and press Enter." : "No income yet. Add your salary or money you receive."
+                  : view === "table" ? "No expenses yet. Type one in the first row and press Enter." : "No expenses yet. Add your first one."}
             </p>
           )}
         </div>
       )}
-      <ExpenseDialog open={dialogOpen} onOpenChange={setDialogOpen} editing={editing} defaultBookId={isAll ? undefined : activeBook} />
+      <ExpenseDialog open={dialogOpen} onOpenChange={setDialogOpen} editing={editing} kind={kind} defaultBookId={isAll ? undefined : activeBook} />
     </>
   );
 }

@@ -2,13 +2,13 @@
 
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
-import { CATEGORIES, CATEGORY_COLORS, type Category } from "@/lib/categories";
+import { colorOf, type CategoryDef } from "@/lib/categories";
 import { formatINR, paiseToRupeesString, parseRupees, todayISO } from "@/lib/money";
-import { addExpense, updateExpense, type PersonalExpense } from "@/lib/client/ledger";
+import { addEntry, updateEntry, type EntryKind, type PersonalExpense } from "@/lib/client/ledger";
 import { groupByBook, type Book } from "@/lib/books";
 import { ALL_BOOKS } from "@/lib/client/activeBook";
 import { BookSwatch } from "./BookTabs";
-import { deleteWithUndo } from "./ExpenseRow";
+import { countLabel, deleteWithUndo } from "./ExpenseRow";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -117,20 +117,20 @@ function TextCell({
   );
 }
 
-function CategoryCell({ value, row, onCommit }: { value: Category; row: number; onCommit: (c: Category) => void }) {
+function CategoryCell({ value, row, list, label, onCommit }: { value: string; row: number; list: CategoryDef[]; label: string; onCommit: (c: string) => void }) {
   return (
     <div className="relative">
-      <span className="pointer-events-none absolute left-3 top-1/2 size-2 -translate-y-1/2 rounded-full" style={{ background: CATEGORY_COLORS[value] }} />
+      <span className="pointer-events-none absolute left-3 top-1/2 size-2 -translate-y-1/2 rounded-full" style={{ background: colorOf(list, value) }} />
       <select
         data-row={row}
         data-col="category"
-        aria-label="Category"
+        aria-label={label}
         value={value}
-        onChange={(e) => onCommit(e.target.value as Category)}
+        onChange={(e) => onCommit(e.target.value)}
         onKeyDown={(e) => moveKeys(e, row, "category", false)}
         className={cn(cellBase, "cursor-pointer appearance-none pl-7")}
       >
-        {CATEGORIES.map((c) => (
+        {list.map(({ name: c }) => (
           <option key={c}>{c}</option>
         ))}
       </select>
@@ -179,9 +179,12 @@ function BookSelect({ books, value, onChange, label, row }: { books: Book[]; val
 }
 
 /** The always-present first row for typing a new expense quickly. */
-function QuickAddRow({ books, defaultBookId, showBook }: { books: Book[]; defaultBookId: string; showBook: boolean }) {
+function QuickAddRow({ books, defaultBookId, showBook, kind, categories }: { books: Book[]; defaultBookId: string; showBook: boolean; kind: EntryKind; categories: CategoryDef[] }) {
+  const noun = kind === "credit" ? "income" : "expense";
   const [date, setDate] = useState(todayISO());
-  const [category, setCategory] = useState<Category>("Food");
+  const [pickedCategory, setCategory] = useState("");
+  // Default to the first in the list; keep the pick while it still exists (it can be renamed or deleted).
+  const category = categories.some((c) => c.name === pickedCategory) ? pickedCategory : (categories[0]?.name ?? "Other");
   const [note, setNote] = useState("");
   const [amount, setAmount] = useState("");
   const [picked, setPicked] = useState(defaultBookId);
@@ -196,10 +199,10 @@ function QuickAddRow({ books, defaultBookId, showBook }: { books: Book[]; defaul
       amountRef.current?.focus();
       return;
     }
-    await addExpense({ bookId, date, category, note: note.trim(), amount: paise });
+    await addEntry(kind, { bookId, date, category, note: note.trim(), amount: paise });
     setNote("");
     setAmount("");
-    toast.success(showBook ? `Added to ${books.find((b) => b.id === bookId)?.name}` : "Expense added");
+    toast.success(showBook ? `Added to ${books.find((b) => b.id === bookId)?.name}` : kind === "credit" ? "Income added" : "Expense added");
   }
 
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
@@ -212,27 +215,27 @@ function QuickAddRow({ books, defaultBookId, showBook }: { books: Book[]; defaul
   return (
     <tr className={cn("border-b bg-accent/40", mobileRow)}>
       <td className={cn("p-0", at.date)}>
-        <input type="date" aria-label="New expense date" value={date} onChange={(e) => setDate(e.target.value)} onKeyDown={onKey} className={cn(cellBase, "num")} />
+        <input type="date" aria-label={`New ${noun} date`} value={date} onChange={(e) => setDate(e.target.value)} onKeyDown={onKey} className={cn(cellBase, "num")} />
       </td>
       {showBook && (
         <td className={cn("p-0", at.bookNew)}>
-          <BookSelect books={books} value={bookId} onChange={setPicked} label="New expense ledger" />
+          <BookSelect books={books} value={bookId} onChange={setPicked} label={`New ${noun} ledger`} />
         </td>
       )}
       <td className={cn("p-0", at.category)}>
-        <select aria-label="New expense category" value={category} onChange={(e) => setCategory(e.target.value as Category)} onKeyDown={onKey} className={cn(cellBase, "cursor-pointer")}>
-          {CATEGORIES.map((c) => (
+        <select aria-label={kind === "credit" ? "New income source" : "New expense category"} value={category} onChange={(e) => setCategory(e.target.value)} onKeyDown={onKey} className={cn(cellBase, "cursor-pointer")}>
+          {categories.map(({ name: c }) => (
             <option key={c}>{c}</option>
           ))}
         </select>
       </td>
       <td className={cn("p-0", at.note)}>
-        <input aria-label="New expense note" placeholder="New expense note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} onKeyDown={onKey} className={cellBase} />
+        <input aria-label={`New ${noun} note`} placeholder={`New ${noun} note`} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} onKeyDown={onKey} className={cellBase} />
       </td>
       <td className={cn("p-0", at.amount)}>
         <input
           ref={amountRef}
-          aria-label="New expense amount"
+          aria-label={`New ${noun} amount`}
           inputMode="decimal"
           placeholder="₹0"
           value={amount}
@@ -258,6 +261,8 @@ export function EditableTable({
   activeBook,
   sort,
   onSort,
+  kind = "debit",
+  categories,
 }: {
   rows: PersonalExpense[];
   books: Book[];
@@ -265,6 +270,10 @@ export function EditableTable({
   activeBook: string;
   sort: { key: SortKey; dir: "asc" | "desc" };
   onSort: (key: SortKey) => void;
+  /** "debit" (expenses, default) or "credit" (income). */
+  kind?: EntryKind;
+  /** Categories for debits, sources for credits. */
+  categories: CategoryDef[];
 }) {
   const total = rows.reduce((a, r) => a + r.amount, 0);
   const SortIcon = sort.dir === "asc" ? ArrowUp : ArrowDown;
@@ -301,14 +310,14 @@ export function EditableTable({
           <tr>
             {header("date", "Date")}
             {showBook && <th scope="col" className="px-3 font-medium">Ledger</th>}
-            <th scope="col" className="px-3 font-medium">Category</th>
+            <th scope="col" className="px-3 font-medium">{kind === "credit" ? "Source" : "Category"}</th>
             <th scope="col" className="px-3 font-medium">Note</th>
             {header("amount", "Amount", true)}
             <th scope="col"><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody className="stagger max-sm:block">
-          <QuickAddRow books={books} defaultBookId={current?.id ?? books[0].id} showBook={showBook} />
+          <QuickAddRow books={books} defaultBookId={current?.id ?? books[0].id} showBook={showBook} kind={kind} categories={categories} />
           {groups.map((g) => (
             <Fragment key={g.book.id}>
               {g.rows.map((r) => {
@@ -316,18 +325,18 @@ export function EditableTable({
                 return (
                   <tr key={r.id} className={cn("animate-enter-soft group border-b", mobileRow)}>
                     <td className={cn("p-0", at.date)}>
-                      <DateCell value={r.date} row={i} onCommit={(date) => void updateExpense(r.id, { date })} />
+                      <DateCell value={r.date} row={i} onCommit={(date) => void updateEntry(kind, r.id, { date })} />
                     </td>
                     {showBook && (
                       <td className="p-0 max-sm:hidden">
-                        <BookSelect books={books} value={r.bookId} row={i} label="Ledger" onChange={(bookId) => void updateExpense(r.id, { bookId })} />
+                        <BookSelect books={books} value={r.bookId} row={i} label="Ledger" onChange={(bookId) => void updateEntry(kind, r.id, { bookId })} />
                       </td>
                     )}
                     <td className={cn("p-0", at.category)}>
-                      <CategoryCell value={r.category} row={i} onCommit={(category) => void updateExpense(r.id, { category })} />
+                      <CategoryCell value={r.category} row={i} list={categories} label={kind === "credit" ? "Source" : "Category"} onCommit={(category) => void updateEntry(kind, r.id, { category })} />
                     </td>
                     <td className={cn("p-0", at.note)}>
-                      <TextCell value={r.note} row={i} col="note" label="Note" onCommit={(note) => void updateExpense(r.id, { note: note.trim() })} />
+                      <TextCell value={r.note} row={i} col="note" label="Note" onCommit={(note) => void updateEntry(kind, r.id, { note: note.trim() })} />
                     </td>
                     <td className={cn("p-0", at.amount)}>
                       <TextCell
@@ -337,14 +346,14 @@ export function EditableTable({
                         label="Amount in rupees"
                         align="right"
                         parse={(v) => (parseRupees(v) ?? 0) > 0}
-                        onCommit={(v) => void updateExpense(r.id, { amount: parseRupees(v)! })}
+                        onCommit={(v) => void updateEntry(kind, r.id, { amount: parseRupees(v)! })}
                       />
                     </td>
                     <td className={cn("p-0 text-center", at.action)}>
                       <button
                         type="button"
                         aria-label={`Delete ${r.note || r.category} on ${r.date}`}
-                        onClick={() => void deleteWithUndo(r)}
+                        onClick={() => void deleteWithUndo(r, kind)}
                         className="grid size-11 sm:size-9 place-items-center rounded-md text-muted-foreground opacity-60 hover:bg-muted hover:text-destructive group-hover:opacity-100 focus:opacity-100"
                       >
                         <Trash2 className="size-4" />
@@ -360,7 +369,7 @@ export function EditableTable({
                       <BookSwatch color={g.book.color} />
                       {g.book.name} subtotal
                       <span className="font-normal text-muted-foreground">
-                        {g.rows.length} {g.rows.length === 1 ? "expense" : "expenses"}
+                        {countLabel(g.rows.length, kind)}
                       </span>
                     </span>
                   </td>
@@ -376,7 +385,7 @@ export function EditableTable({
             <td className="px-3 py-3" colSpan={cols - 2}>
               {showBook ? "Total, all ledgers" : current ? `${current.name} total` : "Total"}
               <span className="ml-2 font-normal text-muted-foreground">
-                {rows.length} {rows.length === 1 ? "expense" : "expenses"}
+                {countLabel(rows.length, kind)}
               </span>
             </td>
             <td className="num px-3 py-3 text-right font-semibold">{formatINR(total)}</td>

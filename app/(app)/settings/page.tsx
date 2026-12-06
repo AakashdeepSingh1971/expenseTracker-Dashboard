@@ -25,9 +25,10 @@ import { SetupEncryption, UnlockEncryption } from "@/components/app/EncryptionPa
 import { formatINR, paiseToRupeesString, parseRupees } from "@/lib/money";
 import { clearExpenses, setMonthlyBudget, useLedger } from "@/lib/client/ledger";
 import { BookManager } from "@/components/app/BookManager";
+import { CategoryManager } from "@/components/app/CategoryManager";
 import { useVault } from "@/lib/client/vault";
 import { backUpNow, lastBackupTime, restoreBackup } from "@/lib/client/backup";
-import { exportCSV, exportXLSX } from "@/lib/client/export";
+import { exportAllCSV, exportXLSX } from "@/lib/client/export";
 
 function Section({ id, title, description, children }: { id?: string; title: string; description?: string; children: ReactNode }) {
   return (
@@ -104,7 +105,7 @@ function BackupControls() {
             setBusy(true);
             try {
               setLast(await backUpNow(keys.masterKey));
-              toast.success(`Backed up ${ledger.expenses.length} expenses`);
+              toast.success(`Backed up ${ledger.expenses.length + ledger.credits.length} entries`);
             } catch (e) {
               toast.error(e instanceof Error ? e.message : "Backup failed");
             } finally {
@@ -122,9 +123,9 @@ function BackupControls() {
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Replace this device&apos;s expenses with your backup?</AlertDialogTitle>
+              <AlertDialogTitle>Replace this device&apos;s entries with your backup?</AlertDialogTitle>
               <AlertDialogDescription>
-                The {ledger.expenses.length} expenses on this device will be replaced by the backup from {last?.toLocaleDateString("en-IN")}.
+                The {ledger.expenses.length + ledger.credits.length} entries (expenses and income) on this device will be replaced by the backup from {last?.toLocaleDateString("en-IN")}.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -133,7 +134,7 @@ function BackupControls() {
                 onClick={async () => {
                   try {
                     const n = await restoreBackup(keys.masterKey);
-                    toast.success(`Restored ${n} expenses`);
+                    toast.success(`Restored ${n} entries`);
                   } catch (e) {
                     toast.error(e instanceof Error ? e.message : "Restore failed");
                   }
@@ -200,6 +201,7 @@ function ChangePassphrase() {
 export default function SettingsPage() {
   const vault = useVault();
   const ledger = useLedger();
+  const total = ledger.expenses.length + ledger.credits.length;
 
   return (
     <>
@@ -214,6 +216,10 @@ export default function SettingsPage() {
 
       <Section id="ledgers" title="Ledgers" description="Separate books, like Home and Shop. Each has its own subtotal; Overview and Expenses add them up.">
         <BookManager />
+      </Section>
+
+      <Section id="categories" title="Categories" description="Your own spending categories and income sources. Renaming one renames it on every entry; deleting one moves its entries to another.">
+        <CategoryManager />
       </Section>
 
       <Section id="budget" title="Budget" description="One monthly budget across all ledgers, shown on the Overview. Leave empty for no budget.">
@@ -296,23 +302,23 @@ export default function SettingsPage() {
 
       <Section title="Your data" description="Download everything on this device, or wipe it.">
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={!ledger.expenses.length} onClick={() => void exportXLSX(ledger.expenses, ledger.books, "ledgerly-all.xlsx")}>
+          <Button variant="outline" disabled={!total} onClick={() => void exportXLSX(ledger.expenses, ledger.books, "ledgerly-all.xlsx", { credits: ledger.credits })}>
             Export to Excel
           </Button>
-          <Button variant="outline" disabled={!ledger.expenses.length} onClick={() => exportCSV(ledger.expenses, ledger.books, "ledgerly-all.csv")}>
+          <Button variant="outline" disabled={!total} onClick={() => exportAllCSV(ledger.expenses, ledger.credits, ledger.books, "ledgerly-all.csv")}>
             Export to CSV
           </Button>
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="ghost" className="text-destructive hover:text-destructive" disabled={!ledger.expenses.length}>
+              <Button variant="ghost" className="text-destructive hover:text-destructive" disabled={!total}>
                 Delete all on this device
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Delete all {ledger.expenses.length} expenses on this device?</AlertDialogTitle>
+                <AlertDialogTitle>Delete all {total} entries on this device?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Your ledgers and budget stay. Your encrypted backup (if you have one) is not affected. Without a backup, this can&apos;t be undone.
+                  Every expense and income entry is deleted. Your ledgers, categories and budget stay. Your encrypted backup (if you have one) is not affected. Without a backup, this can&apos;t be undone.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -321,7 +327,7 @@ export default function SettingsPage() {
                   className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                   onClick={async () => {
                     await clearExpenses();
-                    toast.success("Deleted all expenses on this device");
+                    toast.success("Deleted all entries on this device");
                   }}
                 >
                   Delete all

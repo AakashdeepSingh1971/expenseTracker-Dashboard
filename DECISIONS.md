@@ -2,6 +2,13 @@
 
 Newest first. Only choices that are costly to reverse.
 
+## 2026-12-06 — Credits, custom categories and carry-forward balance (data version 3)
+
+**Context:** Users want to record money they receive (salary, money from family) as credits (Cr), have spending (debits, Dr) come off it, carry what's left into the next month, and define their own categories and income sources.
+**Decision:** The on-device ledger becomes version 3. Credits live in their own `credits` list next to `expenses` (debits), with the same entry shape; `category` holds the income source for a credit. Categories are per device: `categories: { debit: {name, color}[], credit: {name, color}[] }`, and entries store the category *name*. Renaming a category renames every entry that uses it; deleting one moves its entries to another, and each list keeps at least one. `migrateLedger()` gives version 1–2 data the default lists and empty credits, and adds back any category an entry uses that's missing from the list (nothing is relabelled). `monthBalance()` computes brought forward + Cr − Dr = carried forward, per ledger or across all; tracking starts in the month of the first credit, so spending logged before any income is ignored.
+**Alternatives:** One entry list with a `type` field (every existing total would need a filter, and a missed one counts salary as spending); category ids instead of names (cleaner renames, but a bigger change to every display and export); carry-forward from the first expense (people who only tracked spending would start deeply negative).
+**Consequences:** Spending totals, budget and charts are unchanged because they only read `expenses`. An older build reading version 3 data ignores `credits` and the custom lists, and if it then saves, those are lost on that device: update every device before using income. Backups stay one encrypted blob, so the server doesn't change.
+
 ## 2026-12-03 — Ledgers: separate books inside the personal store (data version 2)
 
 **Context:** Users keep separate books (e.g. Home and Shop) and want a subtotal for each plus a grand total.

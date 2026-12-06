@@ -28,7 +28,7 @@
     --accent-foreground: 247 50% 38%;
 
     --warning: 41 100% 39%; /* #C98A00 amber */
-    --success: 152 55% 36%;
+    --success: 152 60% 29%;
     --destructive: 355 60% 50%;
     --destructive-foreground: 0 0% 100%;
 
@@ -88,7 +88,7 @@
     --border: 240 6% 88%;
     --input: 240 6% 82%;
     --destructive: 0 72% 45%;
-    --success: 152 60% 32%;
+    --success: 152 65% 27%;
   }
 
   [data-scheme="ember"].dark,

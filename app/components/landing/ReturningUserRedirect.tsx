@@ -16,9 +16,9 @@ export function ReturningUserRedirect() {
     let cancelled = false;
     // Storage can hang in some private modes; if it doesn't answer quickly, stay on the home page.
     const timeout = new Promise<undefined>((r) => setTimeout(() => r(undefined), 2500));
-    Promise.race([idbGet<{ expenses?: unknown[] }>("ledger"), timeout])
+    Promise.race([idbGet<{ expenses?: unknown[]; credits?: unknown[] }>("ledger"), timeout])
       .then((ledger) => {
-        if (!cancelled && (ledger?.expenses?.length ?? 0) > 0) router.replace("/expenses");
+        if (!cancelled && (ledger?.expenses?.length ?? 0) + (ledger?.credits?.length ?? 0) > 0) router.replace("/expenses");
       })
       .catch(() => {});
     return () => {
