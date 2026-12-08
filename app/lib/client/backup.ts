@@ -1,15 +1,10 @@
 "use client";
 
 import { api } from "./api";
-import { getLedgerData, replaceLedger, type LedgerData } from "./ledger";
-import { decryptJSON, encryptJSON, type Sealed } from "@/lib/crypto";
+import { replaceLedger, type LedgerData } from "./ledger";
+import { decryptJSON, type Sealed } from "@/lib/crypto";
 
-/** Encrypts the whole personal ledger on this device and uploads only the ciphertext. */
-export async function backUpNow(masterKey: CryptoKey): Promise<Date> {
-  const data = await encryptJSON(masterKey, getLedgerData());
-  const { updatedAt } = await api<{ updatedAt: string }>("/api/backup", { method: "PUT", json: { data } });
-  return new Date(updatedAt);
-}
+// Uploading is done by sync (syncLoop.ts); this file keeps the manual "make this device match" restore.
 
 export async function lastBackupTime(): Promise<Date | null> {
   const { backup } = await api<{ backup: { updatedAt: string } | null }>("/api/backup");
