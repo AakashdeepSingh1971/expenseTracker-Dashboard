@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { CloudUpload, History, Lock } from "lucide-react";
+import { Lock } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,8 @@ import { clearExpenses, setMonthlyBudget, useLedger } from "@/lib/client/ledger"
 import { BookManager } from "@/components/app/BookManager";
 import { CategoryManager } from "@/components/app/CategoryManager";
 import { useVault } from "@/lib/client/vault";
-import { backUpNow, lastBackupTime, restoreBackup } from "@/lib/client/backup";
+import { SyncControls } from "@/components/app/SyncControls";
+import { useSyncStatus } from "@/lib/client/syncLoop";
 import { exportAllCSV, exportXLSX } from "@/lib/client/export";
 
 function Section({ id, title, description, children }: { id?: string; title: string; description?: string; children: ReactNode }) {
@@ -74,79 +75,6 @@ function BudgetForm() {
       <Button type="submit" variant="outline">Save budget</Button>
       {error && <p role="alert" className="w-full text-sm text-destructive">{error}</p>}
     </form>
-  );
-}
-
-function BackupControls() {
-  const { keys } = useVault();
-  const ledger = useLedger();
-  const [last, setLast] = useState<Date | null | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    lastBackupTime().then(setLast).catch(() => setLast(null));
-  }, []);
-
-  if (!keys) return null;
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        {last === undefined
-          ? "Checking for a backup…"
-          : last
-            ? `Last backed up ${last.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}.`
-            : "No backup yet."}{" "}
-        The server only stores scrambled data it can&apos;t read.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              setLast(await backUpNow(keys.masterKey));
-              toast.success(`Backed up ${ledger.expenses.length + ledger.credits.length} entries`);
-            } catch (e) {
-              toast.error(e instanceof Error ? e.message : "Backup failed");
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <CloudUpload /> Back up now
-        </Button>
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button variant="outline" disabled={!last}>
-              <History /> Restore
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Replace this device&apos;s entries with your backup?</AlertDialogTitle>
-              <AlertDialogDescription>
-                The {ledger.expenses.length + ledger.credits.length} entries (expenses and income) on this device will be replaced by the backup from {last?.toLocaleDateString("en-IN")}.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={async () => {
-                  try {
-                    const n = await restoreBackup(keys.masterKey);
-                    toast.success(`Restored ${n} entries`);
-                  } catch (e) {
-                    toast.error(e instanceof Error ? e.message : "Restore failed");
-                  }
-                }}
-              >
-                Restore backup
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </div>
-    </div>
   );
 }
 
@@ -202,6 +130,7 @@ export default function SettingsPage() {
   const vault = useVault();
   const ledger = useLedger();
   const total = ledger.expenses.length + ledger.credits.length;
+  const syncing = useSyncStatus().enabled;
 
   return (
     <>
@@ -226,7 +155,7 @@ export default function SettingsPage() {
         <BudgetForm />
       </Section>
 
-      <Section title="Account" description="Only needed for encrypted backup and groups. Personal expenses work without one.">
+      <Section title="Account" description="Only needed for sync and groups. Personal expenses work without one.">
         {vault.status === "loading" ? (
           <div className="h-10 w-48 animate-pulse rounded-md bg-muted" />
         ) : vault.status === "signed-out" ? (
@@ -279,8 +208,8 @@ export default function SettingsPage() {
 
       {vault.status === "signed-in" && (
         <Section
-          title="Encryption and backup"
-          description="Backups and group data are encrypted on your device before upload. Nobody else, including us, can read them."
+          title="Encryption and sync"
+          description="Synced ledgers and group data are encrypted on your device before upload. Nobody else, including us, can read them."
         >
           {!vault.me?.hasKeys ? (
             <SetupEncryption />
@@ -288,7 +217,7 @@ export default function SettingsPage() {
             <UnlockEncryption />
           ) : (
             <div className="space-y-8">
-              <BackupControls />
+              <SyncControls />
               <div className="flex flex-wrap gap-2 border-t pt-6">
                 <ChangePassphrase />
                 <Button variant="ghost" onClick={() => void vault.lock().then(() => toast.success("Locked on this device"))}>
@@ -311,14 +240,16 @@ export default function SettingsPage() {
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button variant="ghost" className="text-destructive hover:text-destructive" disabled={!total}>
-                Delete all on this device
+                {syncing ? "Delete all entries" : "Delete all on this device"}
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Delete all {total} entries on this device?</AlertDialogTitle>
+                <AlertDialogTitle>{syncing ? `Delete all ${total} entries?` : `Delete all ${total} entries on this device?`}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Every expense and income entry is deleted. Your ledgers, categories and budget stay. Your encrypted backup (if you have one) is not affected. Without a backup, this can&apos;t be undone.
+                  {syncing
+                    ? "Every expense and income entry is deleted on this device and on every device you sync with. Your ledgers, categories and budget stay. This can't be undone."
+                    : "Every expense and income entry is deleted. Your ledgers, categories and budget stay. Your synced copy (if you have one) is not affected. Without one, this can't be undone."}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -326,8 +257,8 @@ export default function SettingsPage() {
                 <AlertDialogAction
                   className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                   onClick={async () => {
-                    await clearExpenses();
-                    toast.success("Deleted all entries on this device");
+                    await clearExpenses(syncing);
+                    toast.success(syncing ? "Deleted all entries" : "Deleted all entries on this device");
                   }}
                 >
                   Delete all

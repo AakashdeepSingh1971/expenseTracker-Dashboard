@@ -3,13 +3,15 @@
 import { useSyncExternalStore } from "react";
 import { idbGet, idbSet, requestPersistentStorage } from "./idb";
 import { MAX_CATEGORIES, cleanCategoryName, defaultCategories, nextCategoryColor, sameName, type CategoryDef, type EntryKind } from "@/lib/categories";
-import { MAX_BOOKS, cleanBookName, defaultBook, deleteCategory as deleteCategoryIn, migrateLedger, nextBookColor, renameCategory as renameCategoryIn, type Book, type LedgerData, type PersonalExpense } from "@/lib/books";
+import { MAX_BOOKS, addTombstones, clearEntries, cleanBookName, defaultBook, deleteCategory as deleteCategoryIn, migrateLedger, nextBookColor, pruneTombstones, removeTombstone, renameCategory as renameCategoryIn, settingsChanged, type Book, type LedgerData, type PersonalExpense } from "@/lib/books";
+import { mergeLedgers, sameLedger } from "@/lib/sync";
 
 export type { Book, Entry, KindedEntry, LedgerData, MonthBalance, PersonalExpense } from "@/lib/books";
 export type { CategoryDef, EntryKind } from "@/lib/categories";
 
 // Personal ledger store: lives only on this device (IndexedDB). It holds every ledger ("book")
-// and its expenses. Optional encrypted backup copies it to the server as one ciphertext blob (see backup.ts).
+// and its expenses. Optional sync copies it to the server as one ciphertext blob and merges other
+// devices' changes in (see syncLoop.ts); deletes are kept as tombstones so they reach other devices.
 
 interface LedgerState extends LedgerData {
   loaded: boolean;
@@ -18,10 +20,12 @@ interface LedgerState extends LedgerData {
 }
 
 const KEY = "ledger";
-const empty: LedgerState = { version: 3, books: [defaultBook()], expenses: [], credits: [], categories: defaultCategories(), monthlyBudget: null, updatedAt: 0, loaded: false, storageError: false };
+const empty: LedgerState = { version: 4, books: [defaultBook()], expenses: [], credits: [], categories: defaultCategories(), monthlyBudget: null, updatedAt: 0, deleted: [], settingsUpdatedAt: 0, loaded: false, storageError: false };
 
 let state: LedgerState = empty;
 const listeners = new Set<() => void>();
+/** Told about changes the person made on this device (not merges from sync). */
+const localListeners = new Set<() => void>();
 let loading: Promise<void> | null = null;
 
 function emit() {
@@ -50,11 +54,39 @@ type Draft = Omit<LedgerState, "loaded" | "updatedAt" | "storageError">;
 /** Applies a change after the saved ledger has loaded, so nothing on disk is overwritten. */
 async function commit(change: (current: LedgerState) => Draft) {
   await load();
-  state = { ...change(state), updatedAt: Date.now(), loaded: true, storageError: state.storageError };
+  const now = Date.now();
+  const next = change(state);
+  const settingsUpdatedAt = settingsChanged(state, next) ? now : next.settingsUpdatedAt;
+  state = { ...next, deleted: pruneTombstones(next.deleted, now), settingsUpdatedAt, updatedAt: now, loaded: true, storageError: state.storageError };
   emit();
-  if (state.storageError) return; // kept in memory for this visit only
-  const { loaded: _loaded, storageError: _se, ...data } = state;
-  await idbSet(KEY, data);
+  if (!state.storageError) {
+    // Otherwise kept in memory for this visit only.
+    const { loaded: _loaded, storageError: _se, ...data } = state;
+    await idbSet(KEY, data);
+  }
+  for (const l of localListeners) l();
+}
+
+/** Calls `fn` after each change made on this device. Returns an unsubscribe function. */
+export function onLocalChange(fn: () => void): () => void {
+  localListeners.add(fn);
+  return () => localListeners.delete(fn);
+}
+
+/**
+ * Merges another device's ledger (from sync) into this one and saves it. Merges against the
+ * current state at that moment, so a change made while the sync was downloading is kept.
+ * Returns true when this device's ledger changed. Doesn't count as a local change.
+ */
+export async function mergeRemote(remote: LedgerData): Promise<boolean> {
+  await load();
+  const { loaded: _loaded, storageError, ...before } = state;
+  const merged = mergeLedgers(before, remote);
+  if (sameLedger(before, merged)) return false;
+  state = { ...merged, loaded: true, storageError };
+  emit();
+  if (!storageError) await idbSet(KEY, merged);
+  return true;
 }
 
 function subscribe(fn: () => void) {
@@ -69,6 +101,12 @@ export function useLedger(): LedgerState {
     () => state,
     () => empty,
   );
+}
+
+/** The ledger once it has loaded from IndexedDB (sync must never upload the empty defaults). */
+export async function loadedLedgerData(): Promise<LedgerData> {
+  await load();
+  return getLedgerData();
 }
 
 export function getLedgerData(): LedgerData {
@@ -100,12 +138,13 @@ export async function updateEntry(kind: EntryKind, id: string, patch: Partial<Ex
 
 export async function removeEntry(kind: EntryKind, id: string) {
   const key = listKey(kind);
-  await commit((s) => ({ ...s, [key]: s[key].filter((e) => e.id !== id) }));
+  await commit((s) => ({ ...s, [key]: s[key].filter((e) => e.id !== id), deleted: addTombstones(s.deleted, [id], Date.now()) }));
 }
 
+/** Undo of a delete: the entry comes back as a fresh edit, so it also beats the delete on other devices. */
 export async function restoreEntry(kind: EntryKind, entry: PersonalExpense) {
   const key = listKey(kind);
-  await commit((s) => ({ ...s, [key]: [entry, ...s[key].filter((e) => e.id !== entry.id)] }));
+  await commit((s) => ({ ...s, [key]: [{ ...entry, updatedAt: Date.now() }, ...s[key].filter((e) => e.id !== entry.id)], deleted: removeTombstone(s.deleted, entry.id) }));
 }
 
 export const addExpense = (input: ExpenseInput) => addEntry("debit", input);
@@ -121,9 +160,12 @@ export async function replaceLedger(data: unknown) {
   await commit(() => next);
 }
 
-/** Deletes every debit and credit but keeps the ledgers, categories and the budget. */
-export async function clearExpenses() {
-  await commit((s) => ({ ...s, expenses: [], credits: [] }));
+/**
+ * Deletes every debit and credit but keeps the ledgers, categories and the budget.
+ * `everywhere`: sync is on, so record the deletes for the other devices too.
+ */
+export async function clearExpenses(everywhere: boolean) {
+  await commit((s) => clearEntries(s, Date.now(), everywhere));
 }
 
 // ---------- ledgers ----------
@@ -156,7 +198,8 @@ export async function deleteBook(id: string, moveTo: string | null) {
   const now = Date.now();
   const move = (list: PersonalExpense[]) =>
     moveTo ? list.map((e) => (e.bookId === id ? { ...e, bookId: moveTo, updatedAt: now } : e)) : list.filter((e) => e.bookId !== id);
-  await commit((s) => ({ ...s, books: s.books.filter((b) => b.id !== id), expenses: move(s.expenses), credits: move(s.credits) }));
+  const dropped = (s: LedgerState) => (moveTo ? [] : [...s.expenses, ...s.credits].filter((e) => e.bookId === id).map((e) => e.id));
+  await commit((s) => ({ ...s, books: s.books.filter((b) => b.id !== id), expenses: move(s.expenses), credits: move(s.credits), deleted: addTombstones(s.deleted, dropped(s), now) }));
 }
 
 // ---------- categories (debit) and income sources (credit) ----------

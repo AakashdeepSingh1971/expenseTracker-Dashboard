@@ -53,7 +53,8 @@ export const putKeysSchema = z.discriminatedUnion("mode", [
 ]);
 
 // Vercel caps request bodies at ~4.5 MB, so a backup must fit under that.
-export const backupSchema = z.object({ data: sealedSchema(4_000_000) });
+// baseRev: the rev this device last pulled (compare-and-swap); missing only from old clients.
+export const backupSchema = z.object({ data: sealedSchema(4_000_000), baseRev: z.number().int().min(0).optional() });
 
 export const createGroupSchema = z.object({ name: sealedSchema(1_000), wrappedKey: wrappedGroupKeySchema });
 

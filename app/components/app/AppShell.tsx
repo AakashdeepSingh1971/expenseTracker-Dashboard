@@ -8,6 +8,8 @@ import { Logo } from "@/components/Logo";
 import { ThemeCycleButton, ThemeToggle } from "@/components/ThemeToggle";
 import { useVault } from "@/lib/client/vault";
 import { useLedger } from "@/lib/client/ledger";
+import { useLedgerSync } from "@/lib/client/syncLoop";
+import { SyncDot } from "./SyncDot";
 import { cn } from "@/lib/utils";
 
 const NAV: { href: string; label: string; Icon: LucideIcon }[] = [
@@ -25,6 +27,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { me, status } = useVault();
   const { storageError } = useLedger();
+  useLedgerSync();
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[232px_1fr]">
@@ -52,8 +55,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <div className="mt-auto space-y-4 px-1">
           <ThemeToggle />
-          <p className="truncate text-xs text-muted-foreground">
-            {status === "signed-in" && me ? `Signed in as ${me.name}` : "Saved on this device"}
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+            <span className="truncate">{status === "signed-in" && me ? `Signed in as ${me.name}` : "Saved on this device"}</span>
+            <SyncDot className="-my-1 shrink-0" />
           </p>
         </div>
       </aside>
@@ -61,7 +65,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Mobile top bar */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b bg-background/90 px-4 backdrop-blur md:hidden">
         <Logo href="/?home" />
-        <ThemeCycleButton className="-mr-2" />
+        <div className="flex items-center gap-1">
+          <SyncDot />
+          <ThemeCycleButton className="-mr-2" />
+        </div>
       </header>
 
       <main className="min-w-0 px-4 pb-28 pt-6 sm:px-6 md:px-10 md:pb-12 md:pt-10">
