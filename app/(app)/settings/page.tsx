@@ -257,7 +257,7 @@ export default function SettingsPage() {
                 <AlertDialogAction
                   className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                   onClick={async () => {
-                    await clearExpenses();
+                    await clearExpenses(syncing);
                     toast.success(syncing ? "Deleted all entries" : "Deleted all entries on this device");
                   }}
                 >

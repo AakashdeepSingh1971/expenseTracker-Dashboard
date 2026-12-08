@@ -19,7 +19,7 @@ const e = (id: string, updatedAt: number, extra: Partial<PersonalExpense> = {}):
 });
 
 /** A valid v4 ledger from a partial one. */
-const ledger = (p: Partial<LedgerData> = {}): LedgerData => migrateLedger({ version: 4, books: [home], expenses: [], credits: [], monthlyBudget: null, ...p });
+const ledger = (p: Partial<LedgerData> = {}): LedgerData => migrateLedger({ version: 4, books: [home], expenses: [], credits: [], monthlyBudget: null, settingsUpdatedAt: 0, ...p });
 
 const has = (d: LedgerData, id: string) => [...d.expenses, ...d.credits].some((x) => x.id === id);
 
@@ -125,4 +125,22 @@ test("sameLedger ignores list order and top-level updatedAt", () => {
   const b = ledger({ expenses: [e("b", 1), e("a", 1)], updatedAt: 99 });
   assert.ok(sameLedger(a, b));
   assert.equal(sameLedger(a, ledger({ expenses: [e("a", 1)] })), false);
+});
+
+test("a fresh device never beats a real device's ledgers and budget (v3 data has no settingsUpdatedAt)", () => {
+  const goa = { id: "goa", name: "Goa trip", color: "#22C55E" };
+  const real = migrateLedger({ version: 3, books: [home, goa], expenses: [e("e1", 5, { bookId: "goa" })], monthlyBudget: 20000, updatedAt: 1_700_000_000_000 });
+  const fresh = migrateLedger(undefined);
+  for (const out of [mergeLedgers(real, fresh), mergeLedgers(fresh, real)]) {
+    assert.deepEqual(out.books.map((b) => b.id), ["home", "goa"]);
+    assert.equal(out.monthlyBudget, 20000);
+    assert.equal(out.expenses[0].bookId, "goa");
+  }
+});
+
+test("a local device with newer changes beats an older manual backup's settings", () => {
+  const shopBook = { id: "shop", name: "Shop", color: "#F97316" };
+  const backup = migrateLedger({ version: 3, books: [home], monthlyBudget: null, updatedAt: 100 });
+  const local = migrateLedger({ version: 3, books: [home, shopBook], monthlyBudget: 5000, updatedAt: 200 });
+  assert.deepEqual(mergeLedgers(local, backup).books.map((b) => b.id), ["home", "shop"]);
 });

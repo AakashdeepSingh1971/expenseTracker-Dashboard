@@ -25,7 +25,7 @@ function world(opts: { local?: LedgerData; remote?: LedgerData | null; rev?: num
     },
     decrypt: async (s) => JSON.parse(s.ct),
     encrypt: async (d) => ({ iv: "x", ct: JSON.stringify(d) }),
-    getLocal: () => local,
+    getLocal: async () => local,
     mergeRemote: async (remote) => {
       const merged = mergeLedgers(local, remote);
       const changed = JSON.stringify(merged) !== JSON.stringify(local);
@@ -140,4 +140,11 @@ test("over the cap pauses without pushing", async () => {
   const r = await runSync(w.deps);
   assert.deepEqual(r, { state: "paused", reason: "Your ledger is too big to sync. Export still works" });
   assert.equal(w.pushes.length, 0);
+});
+
+test("waits for the local ledger to load before pushing (no server copy yet)", async () => {
+  const w = world({ local: ledger(["a"]) });
+  w.deps.getLocal = () => new Promise((r) => setTimeout(() => r(ledger(["a"])), 5));
+  await runSync(w.deps);
+  assert.deepEqual(ids(w.pushes[0].data), ["a"]);
 });

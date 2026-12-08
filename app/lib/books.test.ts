@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_BOOK_ID, TOMBSTONE_TTL_MS, addTombstones, pruneTombstones, removeTombstone, settingsChanged, cleanBookName, deleteCategory, flowTotals, signedAmount, groupByBook, migrateLedger, monthBalance, renameCategory, sanitizeSheetName, subtotalsByBook, type Book, type PersonalExpense } from "./books.ts";
+import { DEFAULT_BOOK_ID, TOMBSTONE_TTL_MS, addTombstones, clearEntries, pruneTombstones, removeTombstone, settingsChanged, cleanBookName, deleteCategory, flowTotals, signedAmount, groupByBook, migrateLedger, monthBalance, renameCategory, sanitizeSheetName, subtotalsByBook, type Book, type PersonalExpense } from "./books.ts";
 
 const exp = (id: string, bookId: string, amount: number, date = "2026-12-01"): PersonalExpense => ({
   id,
@@ -219,4 +219,13 @@ test("settingsChanged is true only when books, categories or budget objects chan
   assert.equal(settingsChanged(base, { ...base, books: [...base.books] }), true);
   assert.equal(settingsChanged(base, { ...base, categories: { ...base.categories } }), true);
   assert.equal(settingsChanged(base, { ...base, monthlyBudget: 100 }), true);
+});
+
+test("clearEntries tombstones every entry only when asked to (sync on)", () => {
+  const s = migrateLedger({ version: 4, books: [home], expenses: [exp("a", "home", 1)], credits: [exp("b", "home", 2)] });
+  const synced = clearEntries(s, 50, true);
+  assert.deepEqual([synced.expenses, synced.credits], [[], []]);
+  assert.deepEqual(synced.deleted.map((t) => t.id).sort(), ["a", "b"]);
+  const local = clearEntries(s, 50, false);
+  assert.deepEqual([local.expenses, local.credits, local.deleted], [[], [], []]);
 });

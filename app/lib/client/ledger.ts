@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { idbGet, idbSet, requestPersistentStorage } from "./idb";
 import { MAX_CATEGORIES, cleanCategoryName, defaultCategories, nextCategoryColor, sameName, type CategoryDef, type EntryKind } from "@/lib/categories";
-import { MAX_BOOKS, addTombstones, cleanBookName, defaultBook, deleteCategory as deleteCategoryIn, migrateLedger, nextBookColor, pruneTombstones, removeTombstone, renameCategory as renameCategoryIn, settingsChanged, type Book, type LedgerData, type PersonalExpense } from "@/lib/books";
+import { MAX_BOOKS, addTombstones, clearEntries, cleanBookName, defaultBook, deleteCategory as deleteCategoryIn, migrateLedger, nextBookColor, pruneTombstones, removeTombstone, renameCategory as renameCategoryIn, settingsChanged, type Book, type LedgerData, type PersonalExpense } from "@/lib/books";
 import { mergeLedgers, sameLedger } from "@/lib/sync";
 
 export type { Book, Entry, KindedEntry, LedgerData, MonthBalance, PersonalExpense } from "@/lib/books";
@@ -103,6 +103,12 @@ export function useLedger(): LedgerState {
   );
 }
 
+/** The ledger once it has loaded from IndexedDB (sync must never upload the empty defaults). */
+export async function loadedLedgerData(): Promise<LedgerData> {
+  await load();
+  return getLedgerData();
+}
+
 export function getLedgerData(): LedgerData {
   const { loaded: _loaded, storageError: _se, ...data } = state;
   return data;
@@ -154,9 +160,12 @@ export async function replaceLedger(data: unknown) {
   await commit(() => next);
 }
 
-/** Deletes every debit and credit but keeps the ledgers, categories and the budget. */
-export async function clearExpenses() {
-  await commit((s) => ({ ...s, expenses: [], credits: [], deleted: addTombstones(s.deleted, [...s.expenses, ...s.credits].map((e) => e.id), Date.now()) }));
+/**
+ * Deletes every debit and credit but keeps the ledgers, categories and the budget.
+ * `everywhere`: sync is on, so record the deletes for the other devices too.
+ */
+export async function clearExpenses(everywhere: boolean) {
+  await commit((s) => clearEntries(s, Date.now(), everywhere));
 }
 
 // ---------- ledgers ----------

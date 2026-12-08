@@ -65,6 +65,15 @@ export const removeTombstone = (deleted: Tombstone[], id: string): Tombstone[] =
 
 export const pruneTombstones = (deleted: Tombstone[], now: number): Tombstone[] => deleted.filter((t) => now - t.deletedAt <= TOMBSTONE_TTL_MS);
 
+/**
+ * Removes every debit and credit. With `tombstone` (sync on) the deletes are recorded so they reach
+ * other devices; without it the synced copy keeps its entries, as the Settings page promises.
+ */
+export function clearEntries<T extends Pick<LedgerData, "expenses" | "credits" | "deleted">>(s: T, now: number, tombstone: boolean): T {
+  const deleted = tombstone ? addTombstones(s.deleted, [...s.expenses, ...s.credits].map((e) => e.id), now) : s.deleted;
+  return { ...s, expenses: [], credits: [], deleted };
+}
+
 type SettingsPart = Pick<LedgerData, "books" | "categories" | "monthlyBudget">;
 
 /** True when a change replaced the ledgers, categories or budget (the store never mutates them in place). */
@@ -159,7 +168,9 @@ export function migrateLedger(raw: unknown): LedgerData {
     monthlyBudget: typeof src.monthlyBudget === "number" ? src.monthlyBudget : null,
     updatedAt: typeof src.updatedAt === "number" ? src.updatedAt : 0,
     deleted: [...deleted.values()],
-    settingsUpdatedAt: typeof src.settingsUpdatedAt === "number" ? src.settingsUpdatedAt : 0,
+    // Data from before sync has no settings time: use the last change to the ledger, so a device
+    // that was really used beats a fresh install (0) and usually an older backup.
+    settingsUpdatedAt: typeof src.settingsUpdatedAt === "number" ? src.settingsUpdatedAt : typeof src.updatedAt === "number" ? src.updatedAt : 0,
   };
 }
 

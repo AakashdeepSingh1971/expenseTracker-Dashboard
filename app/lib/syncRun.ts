@@ -18,7 +18,8 @@ export interface SyncDeps {
   push(sealed: Sealed, baseRev: number): Promise<{ rev: number }>;
   decrypt(sealed: Sealed): Promise<unknown>;
   encrypt(data: LedgerData): Promise<Sealed>;
-  getLocal(): LedgerData;
+  /** Resolves once this device's ledger has loaded. */
+  getLocal(): Promise<LedgerData>;
   mergeRemote(remote: LedgerData): Promise<boolean>;
 }
 
@@ -50,7 +51,7 @@ export async function runSync(deps: SyncDeps): Promise<SyncResult> {
       }
 
       // Read after the merge, so anything typed while the pull was in flight goes up too.
-      const local = deps.getLocal();
+      const local = await deps.getLocal();
       if (pulled && remote && sameLedger(local, remote)) return { state: "synced", rev: pulled.rev, nearLimit: false };
 
       const sealed = await deps.encrypt(local);

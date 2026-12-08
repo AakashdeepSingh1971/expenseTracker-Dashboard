@@ -3,12 +3,13 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { api } from "./api";
 import { idbGet, idbSet } from "./idb";
-import { getLedgerData, mergeRemote, onLocalChange } from "./ledger";
+import { loadedLedgerData, mergeRemote, onLocalChange } from "./ledger";
 import { useVault } from "./vault";
 import { decryptJSON, encryptJSON, type Sealed } from "@/lib/crypto";
 import { migrateLedger } from "@/lib/books";
 import { entryCount } from "@/lib/sync";
 import { runSync, type SyncDeps } from "@/lib/syncRun";
+import { singleFlight } from "@/lib/singleFlight";
 
 // Keeps this device's ledger in step with the encrypted copy on the server, while Sync is on.
 // The rules live in syncRun.ts and sync.ts; this file only decides when to run and holds the status.
@@ -39,7 +40,6 @@ const OFF: SyncRecord = { enabled: false, userId: null, lastSyncedRev: 0, lastSy
 let record: SyncRecord = OFF;
 let status: SyncStatus = { enabled: false, state: "off", lastSyncedAt: null, nearLimit: false };
 let loading: Promise<void> | null = null;
-let inFlight: Promise<void> | null = null;
 /** Set by useLedgerSync while signed in and unlocked. */
 let session: { userId: string; masterKey: CryptoKey } | null = null;
 const listeners = new Set<() => void>();
@@ -78,36 +78,32 @@ function deps(masterKey: CryptoKey): SyncDeps {
     push: async (sealed, baseRev) => api<{ rev: number }>("/api/backup", { method: "PUT", json: { data: sealed, baseRev } }),
     decrypt: (sealed) => decryptJSON<unknown>(masterKey, sealed),
     encrypt: (data) => encryptJSON(masterKey, data),
-    getLocal: getLedgerData,
+    getLocal: loadedLedgerData,
     mergeRemote,
   };
 }
 
-/** Runs one sync now if sync is on for this account and the device is unlocked. Never runs two at once. */
-export function syncNow(): Promise<void> {
-  inFlight ??= (async () => {
-    try {
-      await loadRecord();
-      const s = session;
-      if (!s || !activeFor(s.userId)) return;
-      setStatus({ state: "syncing", reason: undefined });
-      const result = await runSync(deps(s.masterKey));
-      if (result.state === "synced") {
-        // No upload happened when the rev is unchanged, so the size is unchanged too: keep the old warning.
-        const nearLimit = result.rev === record.lastSyncedRev ? status.nearLimit || result.nearLimit : result.nearLimit;
-        await saveRecord({ ...record, lastSyncedRev: result.rev, lastSyncedAt: Date.now() });
-        setStatus({ state: "synced", nearLimit });
-      } else if (result.state === "offline") {
-        setStatus({ state: "offline" });
-      } else {
-        setStatus({ state: "paused", reason: result.reason });
-      }
-    } finally {
-      inFlight = null;
-    }
-  })();
-  return inFlight;
-}
+/**
+ * Runs one sync now if sync is on for this account and the device is unlocked. Never runs two at
+ * once; a call during a run triggers one more run afterwards, so a change made meanwhile is uploaded.
+ */
+export const syncNow = singleFlight(async () => {
+  await loadRecord();
+  const s = session;
+  if (!s || !activeFor(s.userId)) return;
+  setStatus({ state: "syncing", reason: undefined });
+  const result = await runSync(deps(s.masterKey));
+  if (result.state === "synced") {
+    // No upload happened when the rev is unchanged, so the size is unchanged too: keep the old warning.
+    const nearLimit = result.rev === record.lastSyncedRev ? status.nearLimit || result.nearLimit : result.nearLimit;
+    await saveRecord({ ...record, lastSyncedRev: result.rev, lastSyncedAt: Date.now() });
+    setStatus({ state: "synced", nearLimit });
+  } else if (result.state === "offline") {
+    setStatus({ state: "offline" });
+  } else {
+    setStatus({ state: "paused", reason: result.reason });
+  }
+});
 
 /** Turns sync on or off for this device (and the signed-in account). Turning on syncs straight away. */
 export async function setSyncEnabled(on: boolean): Promise<void> {
@@ -120,7 +116,7 @@ export async function setSyncEnabled(on: boolean): Promise<void> {
 
 /** For the first turn-on: how many entries are here and how many are in the synced copy. */
 export async function previewFirstSync(masterKey: CryptoKey): Promise<{ local: number; remote: number }> {
-  const local = entryCount(getLedgerData());
+  const local = entryCount(await loadedLedgerData());
   const { backup } = await api<{ backup: { data: Sealed } | null }>("/api/backup");
   if (!backup) return { local, remote: 0 };
   try {
