@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_BOOK_ID, cleanBookName, deleteCategory, flowTotals, signedAmount, groupByBook, migrateLedger, monthBalance, renameCategory, sanitizeSheetName, subtotalsByBook, type Book, type PersonalExpense } from "./books.ts";
+import { DEFAULT_BOOK_ID, TOMBSTONE_TTL_MS, addTombstones, pruneTombstones, removeTombstone, settingsChanged, cleanBookName, deleteCategory, flowTotals, signedAmount, groupByBook, migrateLedger, monthBalance, renameCategory, sanitizeSheetName, subtotalsByBook, type Book, type PersonalExpense } from "./books.ts";
 
 const exp = (id: string, bookId: string, amount: number, date = "2026-12-01"): PersonalExpense => ({
   id,
@@ -24,7 +24,7 @@ test("a version 1 ledger moves every expense into a default 'Personal' ledger", 
     expenses: [{ id: "a", date: "2026-12-01", amount: 100, category: "Food", note: "x", createdAt: 1, updatedAt: 1 }],
   };
   const out = migrateLedger(v1);
-  assert.equal(out.version, 3);
+  assert.equal(out.version, 4);
   assert.equal(out.books.length, 1);
   assert.equal(out.books[0].id, DEFAULT_BOOK_ID);
   assert.equal(out.books[0].name, "Personal");
@@ -91,7 +91,7 @@ test("Excel sheet names are cleaned, shortened and made unique", () => {
 
 test("a version 2 ledger gets empty credits and the default category lists", () => {
   const out = migrateLedger({ version: 2, books: [home], expenses: [exp("a", "home", 100)], monthlyBudget: null });
-  assert.equal(out.version, 3);
+  assert.equal(out.version, 4);
   assert.deepEqual(out.credits, []);
   assert.ok(out.categories.debit.some((c) => c.name === "Food"));
   assert.ok(out.categories.credit.some((c) => c.name === "Salary"));
@@ -179,4 +179,44 @@ test("flow totals: credits in, debits out, net is the difference", () => {
   const rows = [{ kind: "credit" as const, amount: 1000000 }, { kind: "credit" as const, amount: 200000 }, { kind: "debit" as const, amount: 300000 }];
   assert.deepEqual(flowTotals(rows), { credit: 1200000, debit: 300000, net: 900000 });
   assert.equal(signedAmount(rows[2]), -300000);
+});
+
+// ---------- version 4: tombstones and settings time (sync) ----------
+
+test("a version 3 ledger upgrades to version 4 with no tombstones and settingsUpdatedAt 0", () => {
+  const out = migrateLedger({ version: 3, books: [home], expenses: [], credits: [], monthlyBudget: null });
+  assert.equal(out.version, 4);
+  assert.deepEqual(out.deleted, []);
+  assert.equal(out.settingsUpdatedAt, 0);
+});
+
+test("migrateLedger keeps valid tombstones and drops junk", () => {
+  const out = migrateLedger({ version: 4, books: [home], deleted: [{ id: "a", deletedAt: 5 }, { id: "a", deletedAt: 9 }, { id: 7 }, null, { id: "b", deletedAt: "x" }], settingsUpdatedAt: 42 });
+  assert.deepEqual(out.deleted, [{ id: "a", deletedAt: 9 }]);
+  assert.equal(out.settingsUpdatedAt, 42);
+});
+
+test("addTombstones keeps the later deletedAt and adds new ids", () => {
+  const out = addTombstones([{ id: "a", deletedAt: 10 }], ["a", "b"], 5);
+  assert.equal(out.length, 2);
+  assert.deepEqual(out.find((t) => t.id === "a"), { id: "a", deletedAt: 10 });
+  assert.deepEqual(out.find((t) => t.id === "b"), { id: "b", deletedAt: 5 });
+});
+
+test("removeTombstone drops only that id", () => {
+  assert.deepEqual(removeTombstone([{ id: "a", deletedAt: 1 }, { id: "b", deletedAt: 2 }], "a"), [{ id: "b", deletedAt: 2 }]);
+});
+
+test("pruneTombstones drops tombstones older than 180 days", () => {
+  assert.equal(TOMBSTONE_TTL_MS, 180 * 24 * 60 * 60 * 1000);
+  const now = TOMBSTONE_TTL_MS + 100;
+  assert.deepEqual(pruneTombstones([{ id: "old", deletedAt: 99 }, { id: "new", deletedAt: 100 }], now), [{ id: "new", deletedAt: 100 }]);
+});
+
+test("settingsChanged is true only when books, categories or budget objects change", () => {
+  const base = migrateLedger({ version: 3, books: [home] });
+  assert.equal(settingsChanged(base, { ...base }), false);
+  assert.equal(settingsChanged(base, { ...base, books: [...base.books] }), true);
+  assert.equal(settingsChanged(base, { ...base, categories: { ...base.categories } }), true);
+  assert.equal(settingsChanged(base, { ...base, monthlyBudget: 100 }), true);
 });

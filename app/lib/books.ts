@@ -25,8 +25,14 @@ export interface PersonalExpense {
 
 export type Entry = PersonalExpense;
 
+/** A deleted debit or credit, kept so the delete reaches other synced devices. */
+export interface Tombstone {
+  id: string;
+  deletedAt: number;
+}
+
 export interface LedgerData {
-  version: 3;
+  version: 4;
   books: Book[];
   /** Debits (Dr): money spent. */
   expenses: PersonalExpense[];
@@ -36,7 +42,33 @@ export interface LedgerData {
   categories: CategoryLists;
   monthlyBudget: number | null; // paise, across all ledgers
   updatedAt: number;
+  /** Deleted entry ids (sync). Pruned after TOMBSTONE_TTL_MS. */
+  deleted: Tombstone[];
+  /** Last change to books, categories or monthlyBudget; these sync as one unit. */
+  settingsUpdatedAt: number;
 }
+
+/** How long a delete is remembered for sync: 180 days. */
+export const TOMBSTONE_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+
+/** Adds a tombstone per id, keeping the later deletedAt when one exists. */
+export function addTombstones(deleted: Tombstone[], ids: string[], now: number): Tombstone[] {
+  const byId = new Map(deleted.map((t) => [t.id, t]));
+  for (const id of ids) {
+    const old = byId.get(id);
+    if (!old || old.deletedAt < now) byId.set(id, { id, deletedAt: old ? Math.max(old.deletedAt, now) : now });
+  }
+  return [...byId.values()];
+}
+
+export const removeTombstone = (deleted: Tombstone[], id: string): Tombstone[] => deleted.filter((t) => t.id !== id);
+
+export const pruneTombstones = (deleted: Tombstone[], now: number): Tombstone[] => deleted.filter((t) => now - t.deletedAt <= TOMBSTONE_TTL_MS);
+
+type SettingsPart = Pick<LedgerData, "books" | "categories" | "monthlyBudget">;
+
+/** True when a change replaced the ledgers, categories or budget (the store never mutates them in place). */
+export const settingsChanged = (a: SettingsPart, b: SettingsPart): boolean => a.books !== b.books || a.categories !== b.categories || a.monthlyBudget !== b.monthlyBudget;
 
 export const DEFAULT_BOOK_ID = "personal";
 export const MAX_BOOKS = 20;
@@ -64,7 +96,7 @@ type Raw = Record<string, unknown>;
 const isObj = (v: unknown): v is Raw => typeof v === "object" && v !== null;
 
 /**
- * Turns whatever is on disk (or in a restored backup) into a valid version 3 ledger.
+ * Turns whatever is on disk (or in a restored backup) into a valid version 4 ledger.
  * Version 1 had no ledgers: everything moves into "Personal". Version 2 had no credits or custom
  * categories: it gets the default lists. Orphaned entries go to the first ledger, and an entry whose
  * category isn't in the list gets that category added back, so nothing is relabelled or lost.
@@ -111,14 +143,23 @@ export function migrateLedger(raw: unknown): LedgerData {
     return out;
   };
 
+  const deleted = new Map<string, Tombstone>();
+  for (const t of Array.isArray(src.deleted) ? src.deleted : []) {
+    if (!isObj(t) || typeof t.id !== "string" || typeof t.deletedAt !== "number") continue;
+    const old = deleted.get(t.id);
+    if (!old || old.deletedAt < t.deletedAt) deleted.set(t.id, { id: t.id, deletedAt: t.deletedAt });
+  }
+
   return {
-    version: 3,
+    version: 4,
     books,
     expenses: readEntries(src.expenses, "debit"),
     credits: readEntries(src.credits, "credit"),
     categories,
     monthlyBudget: typeof src.monthlyBudget === "number" ? src.monthlyBudget : null,
     updatedAt: typeof src.updatedAt === "number" ? src.updatedAt : 0,
+    deleted: [...deleted.values()],
+    settingsUpdatedAt: typeof src.settingsUpdatedAt === "number" ? src.settingsUpdatedAt : 0,
   };
 }
 
