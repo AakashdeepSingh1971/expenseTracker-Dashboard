@@ -5,10 +5,10 @@ import { api } from "./api";
 import { idbGet, idbSet } from "./idb";
 import { loadedLedgerData, mergeRemote, onLocalChange } from "./ledger";
 import { useVault } from "./vault";
-import { decryptJSON, encryptJSON, type Sealed } from "@/lib/crypto";
+import { decryptJSON, encryptJSON, type KeyBundle, type Sealed } from "@/lib/crypto";
 import { migrateLedger } from "@/lib/books";
 import { entryCount } from "@/lib/sync";
-import { runSync, type SyncDeps } from "@/lib/syncRun";
+import { OLD_KEY_REASON, runSync, type SyncDeps } from "@/lib/syncRun";
 import { singleFlight } from "@/lib/singleFlight";
 
 // Keeps this device's ledger in step with the encrypted copy on the server, while Sync is on.
@@ -32,6 +32,8 @@ export interface SyncStatus {
   state: SyncState;
   lastSyncedAt: number | null;
   reason?: string;
+  /** Paused because the server copy was saved with an old key; this device may replace it. */
+  canReplace?: boolean;
   nearLimit: boolean;
 }
 
@@ -41,7 +43,7 @@ let record: SyncRecord = OFF;
 let status: SyncStatus = { enabled: false, state: "off", lastSyncedAt: null, nearLimit: false };
 let loading: Promise<void> | null = null;
 /** Set by useLedgerSync while signed in and unlocked. */
-let session: { userId: string; masterKey: CryptoKey } | null = null;
+let session: { userId: string; masterKey: CryptoKey; publicKey: JsonWebKey } | null = null;
 const listeners = new Set<() => void>();
 
 function setStatus(next: Partial<SyncStatus>) {
@@ -69,7 +71,13 @@ async function saveRecord(next: SyncRecord) {
 
 const activeFor = (userId: string) => record.enabled && record.userId === userId;
 
-function deps(masterKey: CryptoKey): SyncDeps {
+/** Same key pair as the account's current one? (A reset makes a new pair; a passphrase change keeps it.) */
+async function keyIsCurrent(publicKey: JsonWebKey): Promise<boolean> {
+  const { bundle } = await api<{ bundle: KeyBundle | null }>("/api/keys");
+  return !!bundle && bundle.publicKey.x === publicKey.x && bundle.publicKey.y === publicKey.y;
+}
+
+function deps({ masterKey, publicKey }: { masterKey: CryptoKey; publicKey: JsonWebKey }): SyncDeps {
   return {
     pull: async () => {
       const { backup } = await api<{ backup: { data: Sealed; rev: number } | null }>("/api/backup");
@@ -80,6 +88,7 @@ function deps(masterKey: CryptoKey): SyncDeps {
     encrypt: (data) => encryptJSON(masterKey, data),
     getLocal: loadedLedgerData,
     mergeRemote,
+    keyIsCurrent: () => keyIsCurrent(publicKey),
   };
 }
 
@@ -91,8 +100,8 @@ export const syncNow = singleFlight(async () => {
   await loadRecord();
   const s = session;
   if (!s || !activeFor(s.userId)) return;
-  setStatus({ state: "syncing", reason: undefined });
-  const result = await runSync(deps(s.masterKey));
+  setStatus({ state: "syncing", reason: undefined, canReplace: undefined });
+  const result = await runSync(deps(s));
   if (result.state === "synced") {
     // No upload happened when the rev is unchanged, so the size is unchanged too: keep the old warning.
     const nearLimit = result.rev === record.lastSyncedRev ? status.nearLimit || result.nearLimit : result.nearLimit;
@@ -101,7 +110,7 @@ export const syncNow = singleFlight(async () => {
   } else if (result.state === "offline") {
     setStatus({ state: "offline" });
   } else {
-    setStatus({ state: "paused", reason: result.reason });
+    setStatus({ state: "paused", reason: result.reason, canReplace: result.canReplace });
   }
 });
 
@@ -112,6 +121,16 @@ export async function setSyncEnabled(on: boolean): Promise<void> {
   await saveRecord(on ? { ...record, enabled: true, userId: session!.userId } : { ...record, enabled: false });
   if (on) await syncNow();
   else setStatus({ state: "off", reason: undefined });
+}
+
+/**
+ * The server copy can't be read with the current key (an old-key device saved it after a reset):
+ * delete it and upload this device's ledger in its place.
+ */
+export async function replaceSyncedCopy(): Promise<void> {
+  if (!session || !(await keyIsCurrent(session.publicKey))) throw new Error(OLD_KEY_REASON);
+  await api("/api/backup", { method: "DELETE" });
+  await syncNow();
 }
 
 /** For the first turn-on: how many entries are here and how many are in the synced copy. */
@@ -154,7 +173,8 @@ export function syncStatusText(s: SyncStatus, now = Date.now()): string {
     case "locked":
       return "Locked, unlock to sync";
     case "paused":
-      return `Sync paused: ${s.reason ?? "unknown error"}, retrying`;
+      // Key problems need the person to act, so don't promise a retry.
+      return s.canReplace || s.reason === OLD_KEY_REASON ? `Sync paused: ${s.reason}` : `Sync paused: ${s.reason ?? "unknown error"}, retrying`;
     case "synced": {
       if (!s.lastSyncedAt || now - s.lastSyncedAt < 60_000) return "Synced just now";
       const min = Math.round((now - s.lastSyncedAt) / 60_000);
@@ -170,6 +190,7 @@ export function useLedgerSync(): void {
   const { status: authStatus, me, keys } = useVault();
   const userId = me?.id ?? null;
   const masterKey = keys?.masterKey ?? null;
+  const publicKey = keys?.publicKey ?? null;
 
   useEffect(() => {
     let cancelled = false;
@@ -179,13 +200,13 @@ export function useLedgerSync(): void {
         session = null;
         setStatus({ state: "off" });
       } else if (!activeFor(userId)) {
-        session = masterKey ? { userId, masterKey } : null;
+        session = masterKey && publicKey ? { userId, masterKey, publicKey } : null;
         setStatus({ state: "off" });
       } else if (!masterKey) {
         session = null;
         setStatus({ state: "locked" });
       } else {
-        session = { userId, masterKey };
+        session = publicKey ? { userId, masterKey, publicKey } : null;
         void syncNow();
       }
     });
@@ -214,6 +235,6 @@ export function useLedgerSync(): void {
       document.removeEventListener("visibilitychange", onVisible);
       session = null;
     };
-  }, [authStatus, userId, masterKey]);
+  }, [authStatus, userId, masterKey, publicKey]);
 }
 

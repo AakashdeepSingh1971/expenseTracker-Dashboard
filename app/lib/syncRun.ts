@@ -21,11 +21,21 @@ export interface SyncDeps {
   /** Resolves once this device's ledger has loaded. */
   getLocal(): Promise<LedgerData>;
   mergeRemote(remote: LedgerData): Promise<boolean>;
+  /** False when the account's keys were reset on another device and this one still holds the old key. */
+  keyIsCurrent(): Promise<boolean>;
 }
 
-export type SyncResult = { state: "synced"; rev: number; nearLimit: boolean } | { state: "offline" } | { state: "paused"; reason: string };
+export type SyncResult =
+  | { state: "synced"; rev: number; nearLimit: boolean }
+  | { state: "offline" }
+  /** canReplace: the server copy is unreadable but this device has the current key, so it may overwrite it. */
+  | { state: "paused"; reason: string; canReplace?: true };
+
+export const OLD_KEY_REASON = "This device has an old encryption key. Lock it and unlock it again to use your new key";
+export const UNREADABLE_REASON = "Your synced ledger was saved with an old key, so this device can't read it";
 
 class CannotDecrypt extends Error {}
+class OldKey extends Error {}
 
 const statusOf = (err: unknown) => (err as { status?: unknown })?.status;
 const messageOf = (err: unknown) => {
@@ -39,12 +49,16 @@ export async function runSync(deps: SyncDeps): Promise<SyncResult> {
     for (let attempt = 0; attempt <= MAX_CONFLICT_RETRIES; attempt++) {
       const pulled = await deps.pull();
       let remote: LedgerData | null = null;
-      if (pulled) {
+      if (!pulled) {
+        // No server copy (first upload, or deleted by an encryption reset). Only a device with the
+        // account's current key may create it, or the device that did the reset could never read it.
+        if (!(await deps.keyIsCurrent())) throw new OldKey();
+      } else {
         let raw: unknown;
         try {
           raw = await deps.decrypt(pulled.sealed);
         } catch {
-          throw new CannotDecrypt();
+          throw (await deps.keyIsCurrent()) ? new CannotDecrypt() : new OldKey();
         }
         remote = migrateLedger(raw);
         await deps.mergeRemote(remote);
@@ -66,7 +80,8 @@ export async function runSync(deps: SyncDeps): Promise<SyncResult> {
     }
     return { state: "paused", reason: "Sync paused, will retry" };
   } catch (err) {
-    if (err instanceof CannotDecrypt) return { state: "paused", reason: "This device can't read your synced ledger. Its key may have been reset on another device" };
+    if (err instanceof OldKey) return { state: "paused", reason: OLD_KEY_REASON };
+    if (err instanceof CannotDecrypt) return { state: "paused", reason: UNREADABLE_REASON, canReplace: true };
     if (statusOf(err) === 0) return { state: "offline" };
     if (typeof statusOf(err) === "number") return { state: "paused", reason: messageOf(err) };
     return { state: "paused", reason: "Something went wrong" };

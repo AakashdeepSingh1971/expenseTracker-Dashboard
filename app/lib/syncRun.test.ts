@@ -26,6 +26,7 @@ function world(opts: { local?: LedgerData; remote?: LedgerData | null; rev?: num
     decrypt: async (s) => JSON.parse(s.ct),
     encrypt: async (d) => ({ iv: "x", ct: JSON.stringify(d) }),
     getLocal: async () => local,
+    keyIsCurrent: async () => true,
     mergeRemote: async (remote) => {
       const merged = mergeLedgers(local, remote);
       const changed = JSON.stringify(merged) !== JSON.stringify(local);
@@ -111,7 +112,7 @@ test("decrypt failure pauses and does not push", async () => {
     throw new Error("OperationError");
   };
   const r = await runSync(w.deps);
-  assert.deepEqual(r, { state: "paused", reason: "This device can't read your synced ledger. Its key may have been reset on another device" });
+  assert.equal(r.state, "paused");
   assert.equal(w.pushes.length, 0);
   assert.deepEqual(ids(w.getLocal()), ["a"]);
 });
@@ -147,4 +148,44 @@ test("waits for the local ledger to load before pushing (no server copy yet)", a
   w.deps.getLocal = () => new Promise((r) => setTimeout(() => r(ledger(["a"])), 5));
   await runSync(w.deps);
   assert.deepEqual(ids(w.pushes[0].data), ["a"]);
+});
+
+// ---------- encryption reset on another device ----------
+
+test("a device with an out-of-date key never uploads, even when the server copy is gone", async () => {
+  const w = world({ local: ledger(["a"]) });
+  w.deps.keyIsCurrent = async () => false;
+  const r = await runSync(w.deps);
+  assert.deepEqual(r, { state: "paused", reason: "This device has an old encryption key. Lock it and unlock it again to use your new key" });
+  assert.equal(w.pushes.length, 0);
+});
+
+test("unreadable server copy + this device has the current key: offers to replace the synced copy", async () => {
+  const w = world({ local: ledger(["a"]), remote: ledger(["b"]) });
+  w.deps.decrypt = async () => {
+    throw new Error("OperationError");
+  };
+  const r = await runSync(w.deps);
+  assert.deepEqual(r, { state: "paused", reason: "Your synced ledger was saved with an old key, so this device can't read it", canReplace: true });
+  assert.equal(w.pushes.length, 0);
+});
+
+test("unreadable server copy + this device has an old key: tells it to unlock again, no replace", async () => {
+  const w = world({ local: ledger(["a"]), remote: ledger(["b"]) });
+  w.deps.decrypt = async () => {
+    throw new Error("OperationError");
+  };
+  w.deps.keyIsCurrent = async () => false;
+  const r = await runSync(w.deps);
+  assert.deepEqual(r, { state: "paused", reason: "This device has an old encryption key. Lock it and unlock it again to use your new key" });
+  assert.equal(w.pushes.length, 0);
+});
+
+test("a failed key check counts as offline, not as an upload", async () => {
+  const w = world({ local: ledger(["a"]) });
+  w.deps.keyIsCurrent = async () => {
+    throw { status: 0, message: "You're offline" };
+  };
+  assert.deepEqual(await runSync(w.deps), { state: "offline" });
+  assert.equal(w.pushes.length, 0);
 });

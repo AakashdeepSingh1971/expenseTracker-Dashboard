@@ -63,6 +63,7 @@ Opt-in per device (Settings → "Sync this device"), only while signed in and un
 - **Server** (`app/api/backup/route.ts`): `PUT {data, baseRev}` succeeds only if `baseRev` matches the stored `rev` (atomic `findOneAndUpdate`), else **409** `{rev}`; the client pulls, merges and retries up to 3 times. A PUT without `baseRev` (an old open tab) is accepted only at rev 0. 120 writes per user per hour.
 - **Status:** a dot in the header (green synced, amber syncing / offline / locked / paused) and a status line in Settings. Over 3.5 MB of ciphertext Settings warns; over 4 MB sync pauses (export still works).
 - **First turn-on** on a device with entries shows "N on this device + M in your synced ledger will be combined" before merging. It never replaces.
+- **Encryption reset:** a reset deletes the synced copy. Before creating a new one (or when the copy can't be decrypted), a device checks its public key against the account's key bundle (`GET /api/keys`). A device still holding the old key pauses with "Lock it and unlock it again" and never uploads. A device with the current key that finds an unreadable copy gets **Replace synced copy with this device** (deletes it, then uploads).
 - **Restore from backup** (under "More", `backup.ts`) replaces this device's ledger with the synced copy.
 
 ```mermaid
