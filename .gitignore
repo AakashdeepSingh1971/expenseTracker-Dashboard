@@ -94,6 +94,4 @@ frontend/.tsbuildinfo
 # Testing
 # =========================
 coverage/
-*.spec.ts
-*.test.ts
 jest.config.js
