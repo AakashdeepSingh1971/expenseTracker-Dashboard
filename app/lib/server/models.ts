@@ -20,6 +20,8 @@ const BackupSchema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true, unique: true },
     data: { type: new Schema(sealed, { _id: false }), required: true },
+    /** Bumped on every write; a write must name the rev it was based on (sync compare-and-swap). */
+    rev: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true },
 );

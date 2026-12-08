@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKeyBundle, encryptJSON, newGroupKey, wrapGroupKey } from "../crypto.ts";
-import { entrySchema, keyBundleSchema, putKeysSchema, signupSchema, wrappedGroupKeySchema } from "./schemas.ts";
+import { backupSchema, entrySchema, keyBundleSchema, putKeysSchema, signupSchema, wrappedGroupKeySchema } from "./schemas.ts";
 
 test("a real key bundle passes validation", async () => {
   const { bundle } = await createKeyBundle("a long passphrase");
@@ -37,4 +37,22 @@ test("signup normalises email and enforces password length", () => {
   assert.equal(ok.name, "Asha");
   assert.equal(signupSchema.safeParse({ name: "A", email: "a@b.co", password: "short" }).success, false);
   assert.equal(signupSchema.safeParse({ name: "", email: "a@b.co", password: "longenough" }).success, false);
+});
+
+// ---------- backup (sync) ----------
+
+const sealedBackup = () => ({ iv: "A".repeat(16), ct: "B".repeat(64) });
+
+test("backupSchema accepts a baseRev", () => {
+  const out = backupSchema.parse({ data: sealedBackup(), baseRev: 3 });
+  assert.equal(out.baseRev, 3);
+});
+
+test("backupSchema accepts a missing baseRev", () => {
+  assert.equal(backupSchema.parse({ data: sealedBackup() }).baseRev, undefined);
+});
+
+test("backupSchema rejects a negative or fractional baseRev", () => {
+  assert.equal(backupSchema.safeParse({ data: sealedBackup(), baseRev: -1 }).success, false);
+  assert.equal(backupSchema.safeParse({ data: sealedBackup(), baseRev: 1.5 }).success, false);
 });
