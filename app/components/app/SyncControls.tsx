@@ -25,14 +25,15 @@ import { entryCount } from "@/lib/sync";
 
 /** "Sync this device" switch, its status, and the rarely needed Restore under "More". Shown only when unlocked. */
 export function SyncControls() {
-  const { keys } = useVault();
+  const { keys, me } = useVault();
   const ledger = useLedger();
   const status = useSyncStatus();
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ local: number; remote: number } | null>(null);
 
-  if (!keys) return null;
+  if (!keys || !me) return null;
+  const who = { userId: me.id, masterKey: keys.masterKey, publicKey: keys.publicKey };
 
   const turnOn = async () => {
     setBusy(true);
@@ -42,7 +43,7 @@ export function SyncControls() {
         setPreview(await previewFirstSync(keys.masterKey));
         return;
       }
-      await setSyncEnabled(true);
+      await setSyncEnabled(true, who);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't turn on sync");
     } finally {
@@ -54,7 +55,7 @@ export function SyncControls() {
     setPreview(null);
     setBusy(true);
     try {
-      await setSyncEnabled(true);
+      await setSyncEnabled(true, who);
       toast.success("Sync is on for this device");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't turn on sync");

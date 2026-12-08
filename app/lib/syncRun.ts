@@ -78,7 +78,7 @@ export async function runSync(deps: SyncDeps): Promise<SyncResult> {
         // Another device wrote first: pull again and merge its changes.
       }
     }
-    return { state: "paused", reason: "Sync paused, will retry" };
+    return { state: "paused", reason: "another device keeps changing your ledger" };
   } catch (err) {
     if (err instanceof OldKey) return { state: "paused", reason: OLD_KEY_REASON };
     if (err instanceof CannotDecrypt) return { state: "paused", reason: UNREADABLE_REASON, canReplace: true };

@@ -86,7 +86,7 @@ test("gives up after 3 conflicts", async () => {
     throw { status: 409, message: "Your ledger changed on another device", rev: 9 };
   };
   const r = await runSync(w.deps);
-  assert.deepEqual(r, { state: "paused", reason: "Sync paused, will retry" });
+  assert.deepEqual(r, { state: "paused", reason: "another device keeps changing your ledger" });
   assert.equal(calls, 4);
 });
 

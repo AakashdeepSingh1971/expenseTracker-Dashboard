@@ -5,8 +5,13 @@ import { Backup } from "@/lib/server/models";
 // One encrypted ledger blob per user, used by sync. The server never sees its contents.
 // Writes are compare-and-swap on `rev`, so a device that hasn't merged the latest copy can't overwrite it.
 
-export const GET = route(async () => {
+export const GET = route(async (req) => {
   const userId = await requireUser();
+  // ?rev: just the version number, so an idle device can check for changes without downloading the blob.
+  if (new URL(req.url).searchParams.has("rev")) {
+    const r = await Backup.findOne({ userId }, { rev: 1 }).lean();
+    return json({ rev: r ? (r.rev ?? 0) : null });
+  }
   const b = await Backup.findOne({ userId }).lean();
   return json({ backup: b ? { data: b.data, updatedAt: b.updatedAt, rev: b.rev ?? 0 } : null });
 });

@@ -42,6 +42,8 @@ const OFF: SyncRecord = { enabled: false, userId: null, lastSyncedRev: 0, lastSy
 let record: SyncRecord = OFF;
 let status: SyncStatus = { enabled: false, state: "off", lastSyncedAt: null, nearLimit: false };
 let loading: Promise<void> | null = null;
+/** True when this device changed since its last successful sync (then a full sync is needed). */
+let dirty = true;
 /** Set by useLedgerSync while signed in and unlocked. */
 let session: { userId: string; masterKey: CryptoKey; publicKey: JsonWebKey } | null = null;
 const listeners = new Set<() => void>();
@@ -100,8 +102,23 @@ export const syncNow = singleFlight(async () => {
   await loadRecord();
   const s = session;
   if (!s || !activeFor(s.userId)) return;
+  // Nothing changed here since the last sync: ask only for the server's version, and skip the
+  // download when no other device has written either.
+  if (!dirty && record.lastSyncedAt !== null && status.state === "synced") {
+    try {
+      const { rev } = await api<{ rev: number | null }>("/api/backup?rev");
+      if (rev === record.lastSyncedRev) {
+        await saveRecord({ ...record, lastSyncedAt: Date.now() });
+        return;
+      }
+    } catch {
+      // fall through to a full sync, which reports offline or paused properly
+    }
+  }
+  dirty = false; // a change made from here on sets it again and triggers one more run
   setStatus({ state: "syncing", reason: undefined, canReplace: undefined });
   const result = await runSync(deps(s));
+  if (result.state !== "synced") dirty = true;
   if (result.state === "synced") {
     // No upload happened when the rev is unchanged, so the size is unchanged too: keep the old warning.
     const nearLimit = result.rev === record.lastSyncedRev ? status.nearLimit || result.nearLimit : result.nearLimit;
@@ -114,9 +131,13 @@ export const syncNow = singleFlight(async () => {
   }
 });
 
-/** Turns sync on or off for this device (and the signed-in account). Turning on syncs straight away. */
-export async function setSyncEnabled(on: boolean): Promise<void> {
+/**
+ * Turns sync on or off for this device (and the signed-in account). Turning on syncs straight away.
+ * `who` lets the Settings page pass the unlocked keys directly, so turning on right after unlocking works.
+ */
+export async function setSyncEnabled(on: boolean, who?: { userId: string; masterKey: CryptoKey; publicKey: JsonWebKey }): Promise<void> {
   await loadRecord();
+  if (on && who) session = who;
   if (on && !session) throw new Error("Unlock to turn on sync");
   await saveRecord(on ? { ...record, enabled: true, userId: session!.userId } : { ...record, enabled: false });
   if (on) await syncNow();
@@ -216,12 +237,14 @@ export function useLedgerSync(): void {
     let debounce: ReturnType<typeof setTimeout> | undefined;
     const run = () => void syncNow();
     const later = () => {
+      dirty = true;
       clearTimeout(debounce);
       debounce = setTimeout(run, DEBOUNCE_MS);
     };
     const onVisible = () => document.visibilityState === "visible" && run();
     const stopLocal = onLocalChange(later);
-    const timer = setInterval(run, EVERY_MS);
+    // Hidden tabs don't poll; they sync when they become visible again.
+    const timer = setInterval(() => document.visibilityState === "visible" && run(), EVERY_MS);
     window.addEventListener("focus", run);
     window.addEventListener("online", run);
     document.addEventListener("visibilitychange", onVisible);
