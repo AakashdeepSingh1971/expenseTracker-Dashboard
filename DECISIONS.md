@@ -2,6 +2,16 @@
 
 Newest first. Only choices that are costly to reverse.
 
+## 2026-12-08 — Personal ledger sync: encrypted snapshot + client merge + server rev check
+
+**Context:** The personal ledger lives only in IndexedDB, and the only link between devices was a manual backup whose Restore replaced the other device's data. He uses a phone and a desk iPad and wants entries to appear on both, without the server ever reading ledger contents. Design: `docs/superpowers/specs/2026-12-08-ledger-sync-design.md`.
+
+**Decision:** Keep one encrypted blob per user. Devices pull it, decrypt and merge on the device (`mergeLedgers`: newest entry wins as a whole, tombstones carry deletes, settings travel as one unit), then push with `baseRev`; the server accepts a write only if `rev` still matches (compare-and-swap, 409 otherwise). Ledger data becomes version 4 (`deleted`, `settingsUpdatedAt`). Sync is opt-in per device and tied to the account that turned it on.
+
+**Alternatives:** Each entry as its own encrypted server record, like groups (scales further, but new collections, routes and a rebuilt store for one person on 2–3 devices). Last upload wins (an hour of work, but loses entries made on two devices before they sync).
+
+**Consequences:** "Newest" uses device clocks, so a device with a badly wrong clock can win a conflict. Tombstones are kept 180 days; a device offline longer can bring back an entry deleted elsewhere. The whole ledger is uploaded on each change, capped at ~4 MB of ciphertext (roughly 15k entries); past that, move to per-entry records. Open tabs from before this change must refresh (their PUT without `baseRev` is refused once rev > 0). A category renamed on one device while another adds entries under the old name ends with both names.
+
 ## 2026-12-06 — Credits, custom categories and carry-forward balance (data version 3)
 
 **Context:** Users want to record money they receive (salary, money from family) as credits (Cr), have spending (debits, Dr) come off it, carry what's left into the next month, and define their own categories and income sources.
