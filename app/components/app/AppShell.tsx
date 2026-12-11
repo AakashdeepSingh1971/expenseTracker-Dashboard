@@ -9,6 +9,7 @@ import { ThemeCycleButton, ThemeToggle } from "@/components/ThemeToggle";
 import { useVault } from "@/lib/client/vault";
 import { useLedger } from "@/lib/client/ledger";
 import { useLedgerSync } from "@/lib/client/syncLoop";
+import { useBarCompact } from "@/lib/client/useBarCompact";
 import { SyncDot } from "./SyncDot";
 import { cn } from "@/lib/utils";
 
@@ -28,6 +29,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { me, status } = useVault();
   const { storageError } = useLedger();
   useLedgerSync();
+  const compact = useBarCompact(pathname);
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[232px_1fr]">
@@ -83,10 +85,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </main>
 
-      {/* Mobile tab bar */}
+      {/* Mobile tab bar: floats above the bottom edge and folds to icons while you scroll down */}
       <nav
         aria-label="Main"
-        className="pb-safe fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t bg-background/95 backdrop-blur md:hidden"
+        data-compact={compact || undefined}
+        className={cn(
+          "fixed bottom-[calc(12px+env(safe-area-inset-bottom))] left-1/2 z-30 grid w-[calc(100%-24px)] max-w-[380px] -translate-x-1/2 grid-cols-4 rounded-[26px] border bg-background/90 p-1.5 shadow-lg backdrop-blur md:hidden",
+          "transition-[width,padding,border-radius] duration-300 ease-[cubic-bezier(0.3,0.9,0.3,1)] motion-reduce:transition-none",
+          compact && "w-[232px] rounded-[22px] p-[3px]",
+        )}
       >
         {NAV.map(({ href, label, Icon }) => {
           const active = isActive(pathname, href);
@@ -96,12 +103,20 @@ export function AppShell({ children }: { children: ReactNode }) {
               href={href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "transition-ui flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] text-muted-foreground active:scale-95",
-                active && "text-primary",
+                "transition-ui flex min-h-14 flex-col items-center justify-center gap-1 rounded-[20px] text-[11px] text-muted-foreground active:scale-95",
+                compact && "min-h-11 gap-0",
+                active && "bg-primary/10 text-primary",
               )}
             >
-              <Icon className={cn("transition-ui size-5", active && "-translate-y-0.5")} />
-              {label}
+              <Icon className="size-5 shrink-0" />
+              <span
+                className={cn(
+                  "max-h-4 overflow-hidden leading-4 transition-[max-height,opacity] duration-200 motion-reduce:transition-none",
+                  compact && "max-h-0 opacity-0",
+                )}
+              >
+                {label}
+              </span>
             </Link>
           );
         })}
