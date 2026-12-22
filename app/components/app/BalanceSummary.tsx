@@ -2,6 +2,7 @@
 
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { RollingAmount } from "@/components/app/RollingAmount";
 import { formatINR, formatMonth, shiftMonth } from "@/lib/money";
 import type { MonthBalance } from "@/lib/client/ledger";
 import { cn } from "@/lib/utils";
@@ -53,7 +54,7 @@ export function BalanceSummary({ balance, month, className }: { balance: MonthBa
             >
               {c.op === "+" && <span aria-hidden>+</span>}
               {c.op === "−" && <span aria-hidden>−</span>}
-              {c.value}
+              {c.strong ? <RollingAmount text={c.value} /> : c.value}
             </dd>
             <dd className={cn("mt-0.5 truncate text-xs text-muted-foreground", !c.strong && "max-sm:hidden")}>{c.hint}</dd>
           </div>

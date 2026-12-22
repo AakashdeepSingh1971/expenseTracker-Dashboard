@@ -43,6 +43,7 @@ flowchart LR
 - Subtotals come from `subtotalsByBook()` / `groupByBook()`. Excel export (`export.ts`) writes an "All ledgers" sheet with SUM subtotals and a grand total, plus one sheet per ledger.
 - All totals are computed on the device.
 - Amounts are integer paise (`app/lib/money.ts`).
+- The month's Spent total and Balance roll digit by digit when an entry changes (`app/components/app/RollingAmount.tsx`, digits keyed by place in `app/lib/odometer.ts`). Switching month or ledger shows the new total without rolling the Spent figure.
 - If the browser blocks storage, loading gives up after 4 seconds. Data then stays in memory and the app shell shows a warning.
 
 ### Keys (see `app/lib/crypto.ts` for the full layout)

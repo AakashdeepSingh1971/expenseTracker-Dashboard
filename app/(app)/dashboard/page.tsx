@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/app/AppShell";
 import { MonthSwitcher } from "@/components/app/MonthSwitcher";
-import { useCountUp } from "@/lib/client/useCountUp";
+import { RollingAmount } from "@/components/app/RollingAmount";
 import { ExpenseDialog } from "@/components/app/ExpenseDialog";
 import { ExpenseRow } from "@/components/app/ExpenseRow";
 import { colorOf } from "@/lib/categories";
@@ -76,9 +76,6 @@ export default function DashboardPage() {
   // The budget covers all ledgers, so it's only compared with the all-ledgers total.
   const budget = isAll ? ledger.monthlyBudget : null;
   const share = stats.allSpent ? Math.round((stats.spent / stats.allSpent) * 100) : 0;
-  const rolling = useCountUp(stats.spent);
-  // Whole rupees while rolling, so paise digits don't flicker; exact once it lands.
-  const shownSpent = rolling === stats.spent ? stats.spent : Math.round(rolling / 100) * 100;
   const used = budget ? stats.spent / budget : 0;
   const change = stats.prev ? Math.round(((stats.spent - stats.prev) / stats.prev) * 100) : null;
 
@@ -137,8 +134,7 @@ export default function DashboardPage() {
                   {currentBook ? `${currentBook.name}, ${formatMonth(month)}` : `Spent in ${formatMonth(month)}`}
                 </p>
                 <p className="mt-1 text-4xl font-semibold tracking-tight sm:text-5xl">
-                  <span className="sr-only">{formatINR(stats.spent)}</span>
-                  <span aria-hidden>{formatINR(shownSpent)}</span>
+                  <RollingAmount text={formatINR(stats.spent)} />
                 </p>
                 {budget ? (
                   <p className={cn("mt-1 text-sm", used > 1 ? "text-destructive" : used > 0.85 ? "text-warning" : "text-muted-foreground")}>
