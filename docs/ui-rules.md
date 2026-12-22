@@ -1,15 +1,15 @@
 # UI rules
 
-Copied from the owner's private UI reference repo (nav-showcase, `GUIDE.md`) so that every chat, including cloud chats that cannot see it, follows the same rules. File names in backticks point into that repo, not this one. If nav-showcase is reachable (`~/develop/mackbook-backup/coding/personal/nav-showcase` on Windows, `~/coding/personal/nav-showcase` on Linux), copy code from there; otherwise build from the description.
+Copied from the ui-reference skill (the nav-showcase repo, `GUIDE.md`) so everyone working here follows the same rules, including chats that can't see that repo. File names in backticks point into that repo, not this one. Don't edit this copy: change `GUIDE.md` and run `node scripts/export-rules.mjs <this folder>` there.
 
-Last copied: 2026-12-11.
+Last copied: 2026-12-22.
 
 ## Defaults for every new UI
 
 - **Dark mode first**, with a light mode. Set the theme before first paint (see `index.html` and rule `rule-flash`).
 - **One accent, 60-30-10:** 60% background, 30% supporting colour, 10% accent. Start from a palette in `src/theme.ts`.
-- **No animation or gesture library** unless a demo here proves CSS can't do it. Respect reduced motion.
-- **All ten small rules and eight animation rules below** apply to every app. They're cheap and people notice when they're missing.
+- **No animation or gesture library** unless a demo here proves CSS can't do it. Respect reduced motion: if you shorten every animation, also set `animation-iteration-count: 1`, or loops flicker instead of stopping.
+- **Every small rule and animation rule below** applies to every app. They're cheap and people notice when they're missing.
 - **Before designing a screen**, look at real apps on [Mobbin](https://mobbin.com), [ScreensDesign](https://screensdesign.com) or [Refero](https://refero.design).
 
 ## Small rules (`src/rules/`): always use
@@ -26,6 +26,7 @@ Last copied: 2026-12-11.
 | `rule-retry` | Failures offer a retry | Say what failed and whether anything changed, plus one Try again button. Never an endless spinner. |
 | `rule-toast` | Toasts pause while you read | Pause on hover, focus and hidden tab. `PausableTimer` in `src/rules/logic.ts`. |
 | `rule-share` | Links carry a preview | `og:title`, `og:description`, 1200 × 630 `og:image`. |
+| `rule-remove` | The removal test | For each label, pill, icon, border and glow, say what job it does. If nothing is lost without it, delete it. Keep facts that help someone decide. |
 
 ## Animation rules (`src/motion/AnimRules.tsx`): always use
 
@@ -39,6 +40,7 @@ Last copied: 2026-12-11.
 | `an-tooltip` | Instant tooltips after the first | `tooltipDelay` in `src/motion/logic.ts`: 500 ms first, 0 within 400 ms of the last. |
 | `an-fling` | Flicks keep their speed | Spring from the release velocity (`springStep` in `src/effects/math.ts`). |
 | `an-rubber` | Rubber-band ends | `rubberBand` in `src/motion/logic.ts`, spring back on release. |
+| `an-offscreen` | Pause what's off screen | Canvas and JS loops: `useLoop` in `src/effects/hooks.ts` stops when the element leaves the screen or the tab is hidden. CSS animations: an IntersectionObserver toggles a class with `animation-play-state: paused`, including `::before`/`::after`. |
 
 ## UX laws (`src/laws/`): check every screen against these
 
